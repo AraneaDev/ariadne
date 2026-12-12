@@ -89,10 +89,13 @@ claude plugin install ariadne@aranea
 The first session after install builds the hook binary in the background and
 tells you so. From the next session, Ariadne is recording.
 
-Then import what Claude Code already knows:
+Then import what Claude Code already knows. The marketplace install does not put
+`ariadne` on your `PATH`, so run it from the folder the plugin was installed in,
+with the version number you have:
 
 ```bash
-ariadne backfill
+cd ~/.claude/plugins/cache/aranea/ariadne/<version>
+bun src/cli.ts backfill
 ```
 
 A backfill and a probe are enough for standing cost and connection history to
@@ -106,11 +109,16 @@ broken.
 ## Use
 
 ```bash
-/ariadne                    # this session, inside Claude Code
-ariadne report               # everything, from a shell
-ariadne report --project x   # one project
-ariadne probe                # measure standing cost right now
-ariadne purge                # delete the ledger
+/ariadne:ariadne                    # this session, inside Claude Code
+```
+
+From a shell, in that same folder:
+
+```bash
+bun src/cli.ts report               # everything
+bun src/cli.ts report --project x   # one project
+bun src/cli.ts probe                # measure standing cost right now
+bun src/cli.ts purge                # delete the ledger
 ```
 
 ## What it never does
