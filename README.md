@@ -6,7 +6,7 @@
 
 **Which MCP servers do you actually use?**
 
-[Install](#install) · [Documentation](https://araneadev.github.io/ariadne/) · [Tool page](https://aranea.dev/tools/ariadne)
+[Install](#install) · [Documentation](https://ariadne.aranea.dev/) · [Tool page](https://aranea.dev/tools/ariadne)
 
 [![Release](https://img.shields.io/github/v/release/AraneaDev/ariadne?label=release&include_prereleases)](https://github.com/AraneaDev/ariadne/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/ariadne/ci.yml?label=CI)](https://github.com/AraneaDev/ariadne/actions/workflows/ci.yml)
