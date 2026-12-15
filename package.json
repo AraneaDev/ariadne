@@ -1,6 +1,6 @@
 {
   "name": "ariadne",
-  "version": "0.0.11",
+  "version": "1.0.0",
   "description": "Measures what your installed MCP servers actually cost you, after install, in real sessions",
   "license": "MIT",
   "type": "module",
