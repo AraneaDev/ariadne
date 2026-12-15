@@ -4,7 +4,8 @@ title: Ariadne documentation
 titleTemplate: false
 hero:
   name: Ariadne
-  text: "Measure the cost of your MCP tools."
+  text: "Which MCP tools did you use?"
+  tagline: "Compare the tool definitions sent with each request to the tools your agent actually called. Ariadne measures your Claude Code sessions locally."
   actions:
     - theme: brand
       text: Install
@@ -14,18 +15,25 @@ hero:
       link: /report
 ---
 
-Run `/ariadne:ariadne` after a session with tool calls. Compare the definitions sent with every request to the tools that were actually called. In this example, the session used two of the server’s 33 tools.
+## Read a session at a glance
 
-```text
-standing cost   49,207 bytes (~13,669 estimated tokens)
-reach           2/33 tools
-calls           14
-returned        182,904 bytes (~50,807 estimated tokens)
-```
+<dl class="costs">
+<div><dt>Definitions per request</dt><dd>49,207 B</dd></div>
+<div><dt>Tools used</dt><dd>2 of 33</dd></div>
+<div><dt>Calls</dt><dd>14</dd></div>
+<div><dt>Results returned</dt><dd>182,904 B</dd></div>
+</dl>
 
-## Next steps
+In this example, 31 tools went unused. Their definitions still contributed to the **49,207 bytes** sent with each request. The **182,904 bytes** of results accumulated over the session. Comparing the two numbers directly would mix a recurring cost with a total.
 
-- [Read the session report](./report.md)
-- [How measurements work](./measurement.md)
+## Decide what to keep
+
+1. After [installing Ariadne](./install.md), run `/ariadne:ariadne` in a session that used tools.
+2. In the [session report](./report.md), look for a server with large definitions and few calls. Check whether one large result accounts for most of the returned bytes.
+3. Compare several projects before disabling anything. A server you rarely use here may be essential in another checkout.
+
+Ariadne records argument and result sizes without storing their contents. It leaves server configuration to you.
+
+- [How bytes become token estimates](./measurement.md)
 - [Recorded data and privacy](./privacy.md)
 - [All Ariadne guides](./README.md)
