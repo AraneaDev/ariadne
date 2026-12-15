@@ -8,7 +8,7 @@
 
 [Install](#install) · [Documentation](https://ariadne.aranea.dev/) · [Tool page](https://aranea.dev/tools/ariadne)
 
-[![Release](https://img.shields.io/github/v/release/AraneaDev/ariadne?label=release&include_prereleases)](https://github.com/AraneaDev/ariadne/releases)
+[![Release](https://img.shields.io/github/v/release/AraneaDev/ariadne?label=release)](https://github.com/AraneaDev/ariadne/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/ariadne/ci.yml?label=CI)](https://github.com/AraneaDev/ariadne/actions/workflows/ci.yml)
 [![Tests](https://img.shields.io/badge/tests-168%20passing-2b8a3e)](test/)
 [![License](https://img.shields.io/github/license/AraneaDev/ariadne?label=license&color=yellow)](./LICENSE)
@@ -18,7 +18,7 @@
 [![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
 [![MCP Observatory](https://mcpobservatory.com/servers/github:AraneaDev/ariadne/badge.svg)](https://mcpobservatory.com/servers/github:AraneaDev/ariadne/security)
 [![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/ariadne)
-[![Status](https://img.shields.io/badge/status-pre--release-orange)](#install)
+[![Status](https://img.shields.io/badge/status-released-2b8a3e)](#install)
 
 </div>
 
@@ -33,7 +33,7 @@ knossos
 
 ## Install
 
-Pre-release. Requires Bun 1.1+ and Claude Code.
+Requires Bun 1.1+ and Claude Code.
 
 <!-- aranea-install:start -->
 Install from the Aranea marketplace:
@@ -43,6 +43,10 @@ claude plugin marketplace add https://github.com/AraneaDev/aranea-marketplace
 claude plugin install ariadne@aranea
 ```
 <!-- aranea-install:end -->
+
+## Upgrading from 0.x
+
+Ariadne 1.x keeps the existing session reports and measurement units. Definition sizes are measured in bytes. Token counts are estimates.
 
 ## Read a session
 
