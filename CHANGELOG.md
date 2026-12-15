@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0](https://github.com/AraneaDev/ariadne/compare/v0.0.11...v1.0.0) (2026-12-15)
+
+
+### Features
+
+* promote Ariadne to its first stable release ([#36](https://github.com/AraneaDev/ariadne/issues/36)) ([a05ace4](https://github.com/AraneaDev/ariadne/commit/a05ace4f2e32f88501dec9f440e8c4e13a9e9819))
+
 ## [0.0.11](https://github.com/AraneaDev/ariadne/compare/v0.0.10...v0.0.11) (2026-09-18)
 
 
