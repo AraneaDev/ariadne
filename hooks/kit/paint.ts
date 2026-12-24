@@ -12,13 +12,13 @@ export interface Paint {
 
 /**
  * How a segment looks in a set of colours, as properties for an element.
- * Text on a fill always gets a colour of the set too: the terminal's own could
- * be the same as the fill.
+ * Text always gets a colour of the set: the terminal's own could be the same as
+ * the fill, and would differ from the text beside it.
  */
 export function paint(segment: Segment<unknown>, set: ColourSet): Paint {
   const colours = COLOURS[set]
   const fill = segment.fill === undefined ? null : colours[segment.fill]
-  const tone = segment.tone ?? (fill === null ? undefined : 'text')
+  const tone = segment.tone ?? (fill === null && segment.text.trim() === '' ? undefined : 'text')
   const color = tone === undefined ? null : colours[tone]
   return {
     ...(color === null ? {} : { color }),

@@ -261,3 +261,11 @@ test('the keyboard goes along: into a server to the way back, and back to that s
   expect(focus.slice(2)).toEqual(['back', 'drop:browser'])
   await ui.unmount()
 })
+
+test('the light follows the keyboard when the pane moves it itself', async ($, on) => {
+  engine(on, good)
+  const ui = await opened($, mock.clock(on))
+  await ui.press({ key: 'list:issues' })
+  expect((await ui.find({ type: 'Text', text: /All servers/ }))?.props.backgroundColor).toBe('#16352d')
+  await ui.unmount()
+})

@@ -77,7 +77,9 @@ async function screenOf($: EngineInterface, view: View): Promise<PaneScreen> {
 /** Moves the keyboard along to a button of the next screen. A pane that does not have the keyboard refuses, which is right. */
 async function focusOn($: EngineInterface, key: string): Promise<void> {
   try {
-    await $.ui.focus({ requestId: PANE, key })
+    const moved = await $.ui.focus({ requestId: PANE, key })
+    // Claude Code does not tell a plugin about its own moves.
+    if (moved.deny === undefined) await update($, focused, () => key)
   } catch {
     // An older Claude Code: the person tabs there.
   }
