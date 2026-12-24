@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { errorClass } from '../measure'
 import type { RosterStatus, Transport } from '../types'
 import type { SpawnSpec } from './stdio'
@@ -121,6 +121,63 @@ function homeBase(): string {
 }
 
 /**
+ * Fill in the variables a plugin may use in its server config.
+ * @param text The configured text.
+ * @param vars The variables Claude Code would set.
+ * @returns The text, or null when a variable has no value here.
+ */
+function expand(text: string, vars: Record<string, string | undefined>): string | null {
+  let missing = false
+  const out = text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_, name: string, fallback?: string) => {
+    const value = vars[name] ?? fallback
+    if (value === undefined) missing = true
+    return value ?? ''
+  })
+  return missing ? null : out
+}
+
+/**
+ * Find how to start a server that a plugin provides.
+ *
+ * `claude mcp list` calls it `plugin:<plugin>:<server>`. Claude Code keeps an index
+ * of where each plugin is installed, and the plugin declares its servers in
+ * `.mcp.json` or in its manifest. Anything it needs that is not known here, such as
+ * a plugin setting, leaves the server unresolved rather than started half configured.
+ * @param plugin The plugin's name.
+ * @param server The server's name within it.
+ * @returns How to start it, or null.
+ */
+function resolvePluginSpawn(plugin: string, server: string): SpawnSpec | null {
+  const home = process.env.CLAUDE_CONFIG_DIR || join(homeBase(), '.claude')
+  const index = readJson(join(home, 'plugins', 'installed_plugins.json'))?.plugins as Record<string, { installPath?: unknown }[]> | undefined
+  const installs = Object.entries(index ?? {}).filter(([id]) => id.split('@')[0] === plugin)
+  // Two marketplaces can carry a plugin of the same name, and nothing says which one is meant.
+  if (installs.length !== 1) return null
+  const [id, entries] = installs[0] as [string, { installPath?: unknown }[]]
+  const root = Array.isArray(entries) ? entries[0]?.installPath : undefined
+  if (typeof root !== 'string') return null
+
+  const declared = readJson(join(root, '.claude-plugin', 'plugin.json'))?.mcpServers
+  const sources = [
+    readJson(join(root, '.mcp.json')),
+    typeof declared === 'string' ? readJson(resolve(root, declared)) : { mcpServers: declared },
+  ]
+  for (const source of sources) {
+    const servers = (source?.mcpServers ?? source) as Record<string, unknown> | null | undefined
+    const spec = toSpec(servers?.[server])
+    if (!spec) continue
+    const own = { CLAUDE_PLUGIN_ROOT: root, CLAUDE_PLUGIN_DATA: join(home, 'plugins', 'data', id.replace(/[^\w-]/g, '-')) }
+    const vars = { ...process.env, ...own }
+    const command = expand(spec.command, vars)
+    const args = spec.args.map((a) => expand(a, vars))
+    const env = Object.entries(spec.env).map(([k, v]) => [k, expand(v, vars)] as const)
+    if (command === null || args.includes(null) || env.some(([, v]) => v === null)) return null
+    return { command, args: args as string[], env: { ...own, ...(Object.fromEntries(env) as Record<string, string>) } }
+  }
+  return null
+}
+
+/**
  * Find how to start one server, across the scopes Claude Code reads.
  *
  * Project scope wins over user scope, matching Claude Code's own precedence. A
@@ -135,6 +192,9 @@ function homeBase(): string {
  * @returns How to start it, or null when it cannot be started from here.
  */
 export function resolveSpawn(server: string, cwd: string): SpawnSpec | null {
+  const [, plugin, own] = /^plugin:([^:]+):(.+)$/.exec(server) ?? []
+  if (plugin && own) return resolvePluginSpawn(plugin, own)
+
   const projectConfig = readJson(join(cwd, '.mcp.json'))
   const projectServers = projectConfig?.mcpServers
   if (projectServers !== null && typeof projectServers === 'object') {

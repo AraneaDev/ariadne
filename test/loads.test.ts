@@ -53,6 +53,7 @@ describe('loadsFrom', () => {
     const use = line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__small__x', input: { q: PRIVATE } }] } })
     const e = by([snapshot(['mcp__small__x']), use, use], 'small')
     expect(e?.called).toEqual(['x'])
+    expect(e?.uses).toEqual({ x: 2 })
     expect(JSON.stringify(e)).not.toContain(PRIVATE)
   })
 
@@ -87,6 +88,13 @@ describe('importLoads', () => {
     appendFileSync(file, `${fetched('mcp__big__a')}\n`)
     expect(importLoads(['s1'])).toBe(1)
     expect(readLoads().find((e) => e.server === 'big')?.fetched).toEqual(['a'])
+  })
+
+  it('reads a transcript again when an older version read less from it', () => {
+    importLoads(['s1'])
+    const stored = join(paths().loads, 's1.jsonl')
+    writeFileSync(stored, readFileSync(stored, 'utf8').replace('"v":2', '"v":1'))
+    expect(importLoads(['s1'])).toBe(1)
   })
 
   it('ignores a session with no transcript, or an id that is a path', () => {

@@ -111,7 +111,10 @@ export function handle(payload: HookPayload): null {
     return null
   }
 
-  const ms = id ? takeElapsed(id) : null
+  // Claude Code's own figure leaves out the wait on a permission prompt. The marker
+  // is still taken, so it never lingers.
+  const elapsed = id ? takeElapsed(id) : null
+  const ms = typeof payload.duration_ms === 'number' && payload.duration_ms >= 0 ? payload.duration_ms : elapsed
   const event = callEventFrom(payload, ms)
   if (event) appendCall(event)
   return null

@@ -110,6 +110,8 @@ export interface LoadEvent extends BaseEvent {
   fetched: string[]
   /** Names of the tools called. The hooks do not see every tool a plugin registers. */
   called: string[]
+  /** How often each was called. */
+  uses?: Record<string, number>
 }
 
 /** Anything the ledger holds. */
@@ -126,4 +128,5 @@ export interface HookPayload {
   tool_use_id?: string
   error?: string
   is_interrupt?: boolean
+  duration_ms?: number
 }

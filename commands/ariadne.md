@@ -1,5 +1,6 @@
 ---
 description: Report what your installed MCP servers actually cost this session
+argument-hint: "[server]"
 allowed-tools: Bash(ariadne:*), Bash(bun:*)
 ---
 
@@ -15,6 +16,10 @@ rewrap it, and do not recompute any number.
 Say nothing after it unless one of these applies. Do not interpret the findings
 beyond what they say: each one names its own evidence, and the numbers are the
 point.
+
+If the user named a server, run
+`bun "$CLAUDE_PLUGIN_ROOT/src/cli.ts" server <name>` and print that the same way.
+It covers every session, unless you add `--session` with this session's id.
 
 If the report says there are no measurements yet, say so, and mention that
 `bun "$CLAUDE_PLUGIN_ROOT/src/cli.ts" backfill` imports the connection history

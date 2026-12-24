@@ -51,12 +51,12 @@ The defined size of remote servers is unmeasured. The prober speaks stdio only,
 so an HTTP or SSE server, whether or not it uses OAuth, gets a row that says
 `unmeasured` rather than a guess.
 
-The defined size of plugin-provided MCP servers is unmeasured too. The prober
-resolves a server's launch command from project `.mcp.json` and user
-`~/.claude.json` only; a server supplied by a plugin keeps its configuration
-inside the plugin's own directory instead, so those rows say `unmeasured
-(config-unresolved)`. On the machine this was built on, that was three servers
-out of twelve.
+A server that comes with a plugin is measured from the plugin's own configuration.
+If that needs a setting Ariadne does not know, or two installed plugins share a
+name, the row says `unmeasured (config-unresolved)`.
+
+Tools that a plugin registers from its own code never reach the hooks. Their calls
+are counted from the transcript, without a size or a time.
 
 Error rates start with the version that began recording failed calls. Calls from
 before that are left out, and a server with only older calls shows `unknown`. A

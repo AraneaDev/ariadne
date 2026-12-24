@@ -117,6 +117,9 @@ export function readProbes(): ProbeEvent[] {
   return readAll<ProbeEvent>(paths().probes)
 }
 
+/** Raised whenever more is read from a transcript, so every one is read again. */
+const LOAD_SCAN = 2
+
 /**
  * Where one session's loads are kept.
  * @param sessionId The session.
@@ -137,7 +140,7 @@ function loadFile(sessionId: string): string {
 export function writeLoads(sessionId: string, transcriptBytes: number, events: LoadEvent[]): void {
   try {
     mkdirSync(paths().loads, { recursive: true })
-    const lines = [{ v: 1, t: 'scan', bytes: transcriptBytes }, ...events]
+    const lines = [{ v: LOAD_SCAN, t: 'scan', bytes: transcriptBytes }, ...events]
     writeFileSync(loadFile(sessionId), lines.map((e) => `${JSON.stringify(e)}\n`).join(''))
   } catch {
     // The transcript is still there, so the next report reads it again.
@@ -151,8 +154,8 @@ export function writeLoads(sessionId: string, transcriptBytes: number, events: L
  */
 export function loadedTranscriptSize(sessionId: string): number | null {
   try {
-    const first = JSON.parse(readFileSync(loadFile(sessionId), 'utf8').split('\n', 1)[0] ?? '') as { bytes?: unknown }
-    return typeof first.bytes === 'number' ? first.bytes : null
+    const first = JSON.parse(readFileSync(loadFile(sessionId), 'utf8').split('\n', 1)[0] ?? '') as { v?: unknown; bytes?: unknown }
+    return first.v === LOAD_SCAN && typeof first.bytes === 'number' ? first.bytes : null
   } catch {
     return null
   }
