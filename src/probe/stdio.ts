@@ -77,10 +77,15 @@ export function shapeTools(tools: unknown): { tools: ToolShape[]; defs_bytes: nu
  * process is always killed, on every path, because a prober that leaks children is
  * worse than no standing-cost figure.
  * @param spec How to start the server.
- * @param timeoutMs Budget for the whole exchange.
+ * @param opts Optional settings.
+ * @param opts.cwd Where to start it. Claude Code starts servers in the project.
+ * @param opts.timeoutMs Budget for the whole exchange.
  * @returns The measurement, or a recorded reason there is none.
  */
-export async function probeStdio(spec: SpawnSpec, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<StdioProbeResult> {
+export async function probeStdio(
+  spec: SpawnSpec,
+  { cwd, timeoutMs = DEFAULT_TIMEOUT_MS }: { cwd?: string; timeoutMs?: number } = {},
+): Promise<StdioProbeResult> {
   const empty = { connect_ms: null, tool_count: 0, defs_bytes: 0, tools: [] as ToolShape[] }
   const started = Date.now()
   let child: Bun.Subprocess<'pipe', 'pipe', 'ignore'> | null = null
@@ -90,6 +95,7 @@ export async function probeStdio(spec: SpawnSpec, timeoutMs = DEFAULT_TIMEOUT_MS
       stdin: 'pipe',
       stdout: 'pipe',
       stderr: 'ignore',
+      ...(cwd === undefined ? {} : { cwd }),
       env: { ...process.env, ...spec.env },
     })
 

@@ -150,7 +150,7 @@ describe('configured, absent', () => {
   })
 
   it('matches a connection logged under a different spelling', () => {
-    const probes = [probe('claude.ai Gmail', [{ name: 'send' }])]
+    const probes: ProbeEvent[] = [{ ...probe('claude.ai Gmail', []), ok: false, reason: 'remote-unmeasured' }]
     const conns = [
       conn('claude-ai-Gmail', false, '2026-08-25T10:00:00.000Z', 's1'),
       conn('claude-ai-Gmail', false, '2026-08-27T10:00:00.000Z', 's2'),
@@ -167,6 +167,58 @@ describe('configured, absent', () => {
       conn('removed-long-ago', false, '2026-04-03T10:00:00.000Z', 's2'),
     ]
     expect(findings(slice({ probes, conns })).map((x) => x.id)).not.toContain('configured-absent')
+  })
+
+  const rosterConn = (session: string, day: string, status?: ConnEvent['status']): ConnEvent => ({
+    ...conn('ctx', false, `2026-12-${day}T10:00:00.000Z`, session),
+    source: 'probe', err: 'error', ...(status ? { status } : {}),
+  })
+  const absent = (over: Partial<LedgerSlice>): boolean =>
+    findings(slice(over)).some((x) => x.id === 'configured-absent')
+
+  it('counts a roster status only when it is a real failure', () => {
+    const with_ = (status: ConnEvent['status']): ConnEvent[] => [rosterConn('s1', '05', status), rosterConn('s2', '07', status)]
+    expect(absent({ conns: with_('failed') })).toBe(true)
+    for (const status of ['disabled', 'needs-authentication', 'not-checked', 'unknown'] as const) {
+      expect(absent({ conns: with_(status) })).toBe(false)
+    }
+  })
+
+  it('does not trust an old roster record that kept no status and no error code', () => {
+    expect(absent({ conns: [rosterConn('s1', '05'), rosterConn('s2', '07')] })).toBe(false)
+  })
+
+  it('still trusts an old roster record that kept an error code', () => {
+    const conns = [rosterConn('s1', '05'), rosterConn('s2', '07')].map((c) => ({ ...c, err: 'ENOENT' }))
+    expect(absent({ conns })).toBe(true)
+  })
+
+  it('lets a successful probe in the same session overrule the roster', () => {
+    const conns = [rosterConn('s1', '05', 'failed'), rosterConn('s2', '07', 'failed')]
+    const probes = ['s1', 's2'].map((session) => ({ ...probe('ctx', [{ name: 'a' }]), session }))
+    expect(absent({ conns, probes })).toBe(false)
+  })
+
+  it('clears old failures once a later probe or call gets through', () => {
+    const conns = [rosterConn('s1', '05', 'failed'), rosterConn('s2', '07', 'failed')]
+    const ts = '2026-12-09T10:00:00.000Z'
+    expect(absent({ conns, probes: [{ ...probe('ctx', [{ name: 'a' }]), session: 's3', ts }] })).toBe(false)
+    expect(absent({ conns, calls: [{ ...call('ctx', 'a', 10, 's3'), ts }] })).toBe(false)
+  })
+
+  it('claims only the attempts it saw, and says when the last one was', () => {
+    const conns = [rosterConn('s1', '05', 'failed'), rosterConn('s2', '07', 'failed'), rosterConn('s3', '09', 'disabled')]
+    const f = findings(slice({ conns })).find((x) => x.id === 'configured-absent')
+    expect(f?.title).toBe('ctx has failed every connection attempt since 2026-12-05')
+    expect(f?.evidence.join(' ')).toContain('Last attempt: 2026-12-07.')
+  })
+
+  it('lets a successful call in the same session overrule any failure', () => {
+    const conns = [
+      conn('ctx', false, '2026-08-25T10:00:00.000Z', 's1'),
+      conn('ctx', false, '2026-08-27T10:00:00.000Z', 's2'),
+    ]
+    expect(absent({ conns, calls: [call('ctx', 'a', 10, 's1'), call('ctx', 'a', 10, 's2')] })).toBe(false)
   })
 
   it('still reports absent servers when no probe has run yet', () => {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseRoster, resolveSpawn } from '../src/probe/roster'
 
-const SECRET = 'ctx7sk-13a43143-43d8-4026-a16a-ce7a1bc7c027'
+const SECRET = 'ctx7sk-00000000-0000-4000-8000-000000000000'
 
 const sample = `Checking MCP server health…
 
@@ -37,6 +37,21 @@ describe('parseRoster', () => {
   it('never carries a command string out of the parser', () => {
     expect(JSON.stringify(parseRoster(sample))).not.toContain(SECRET)
     expect(JSON.stringify(parseRoster(sample))).not.toContain('npx')
+  })
+
+  it('tells a real failure from a server that was never tried', () => {
+    const status = (text: string): string | undefined => parseRoster(`x: npx some-server - ${text}`)[0]?.status
+    expect(status('✔ Connected')).toBe('connected')
+    expect(status('✘ Failed to connect')).toBe('failed')
+    expect(status('⊘ Disabled for this project (re-enable via /mcp)')).toBe('disabled')
+    expect(status('! Needs authentication')).toBe('needs-authentication')
+    expect(status('Not checked (folder not trusted; run `claude` here)')).toBe('not-checked')
+    expect(status('⏸ Pending approval (run `claude` to approve)')).toBe('not-checked')
+    expect(status('something new')).toBe('unknown')
+  })
+
+  it('gives an error class only to a real failure', () => {
+    expect(parseRoster('x: npx some-server - ⊘ Disabled for this project')[0]?.err).toBeNull()
   })
 
   it('ignores the header and blank lines', () => {

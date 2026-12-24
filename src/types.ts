@@ -74,6 +74,15 @@ export interface ProbeEvent extends BaseEvent {
   reason?: ProbeFailure
 }
 
+/**
+ * What `claude mcp list` said about a server.
+ *
+ * Only `failed` means Claude Code tried and could not connect. `disabled` and
+ * `not-checked` were never tried, and `unknown` is a status this version does not
+ * recognise, kept apart so new wording is never mistaken for an outage.
+ */
+export type RosterStatus = 'connected' | 'failed' | 'disabled' | 'needs-authentication' | 'not-checked' | 'unknown'
+
 /** One connection outcome, from the prober or from Claude Code's own logs. */
 export interface ConnEvent extends BaseEvent {
   t: 'conn'
@@ -82,6 +91,8 @@ export interface ConnEvent extends BaseEvent {
   ok: boolean
   /** A short error class, never a command line. */
   err: string | null
+  /** What the roster said. Absent on log records and on roster records from before 1.0.1. */
+  status?: RosterStatus
 }
 
 /** Anything the ledger holds. */

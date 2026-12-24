@@ -2,13 +2,14 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { errorClass } from '../measure'
-import type { Transport } from '../types'
+import type { RosterStatus, Transport } from '../types'
 import type { SpawnSpec } from './stdio'
 
 /** One server as Claude Code reports it. Status only, never a command line. */
 export interface RosterEntry {
   server: string
   transport: Transport
+  status: RosterStatus
   connected: boolean
   err: string | null
 }
@@ -31,6 +32,24 @@ function transportOf(command: string): Transport {
   return 'stdio'
 }
 
+/** The wording Claude Code uses for each status. The first match wins. */
+const STATUS_WORDING: [RegExp, RosterStatus][] = [
+  [/✘|Failed to connect/, 'failed'],
+  [/✔/, 'connected'],
+  [/Disabled/, 'disabled'],
+  [/Needs authentication/, 'needs-authentication'],
+  [/Not checked|Pending approval/, 'not-checked'],
+]
+
+/**
+ * Classify the status column.
+ * @param text The status column.
+ * @returns The status, or `unknown` for wording this version has not seen.
+ */
+function statusOf(text: string): RosterStatus {
+  return STATUS_WORDING.find(([wording]) => wording.test(text))?.[1] ?? 'unknown'
+}
+
 /**
  * Parse `claude mcp list` output into a roster.
  *
@@ -45,14 +64,15 @@ export function parseRoster(stdout: string): RosterEntry[] {
   for (const line of stdout.split('\n')) {
     const m = ROW.exec(line.trim())
     if (!m) continue
-    const [, server, command, status] = m
-    if (!server || status === undefined) continue
-    const connected = status.includes('✔')
+    const [, server, command, text] = m
+    if (!server || text === undefined) continue
+    const status = statusOf(text)
     out.push({
       server,
       transport: transportOf(command ?? ''),
-      connected,
-      err: connected ? null : errorClass(status),
+      status,
+      connected: status === 'connected',
+      err: status === 'failed' ? errorClass(text) : null,
     })
   }
   return out
