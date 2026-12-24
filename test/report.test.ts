@@ -29,6 +29,7 @@ const slice: LedgerSlice = {
     ok: true, err: null, id: 'toolu_2',
   }],
   conns: [],
+  loads: [],
 }
 
 describe('renderReport', () => {
@@ -59,11 +60,11 @@ describe('renderReport', () => {
   })
 
   it('says so plainly when there is nothing to report', () => {
-    expect(renderReport({ calls: [], probes: [], conns: [] })).toContain('No measurements yet')
+    expect(renderReport({ calls: [], probes: [], conns: [], loads: [] })).toContain('No measurements yet')
   })
 
   it('prints every axis the readme promises', () => {
-    for (const row of ['standing cost', 'reach', 'calls', 'returned', 'largest', 'share', 'latency p50', 'latency p95']) {
+    for (const row of ['defined  ', 'reach', 'calls', 'returned', 'largest', 'share', 'latency p50', 'latency p95']) {
       expect(out).toContain(row)
     }
   })
@@ -77,11 +78,12 @@ describe('renderReport', () => {
       probes: [{ ...(slice.probes[0] as ProbeEvent), server: 'claude.ai Gmail' }],
       calls: [{ ...(slice.calls[0] as CallEvent), server: 'claude_ai_Gmail', tool: 'send' }],
       conns: [],
+      loads: [],
     }
     const out = renderReport(mixed)
     expect(out).toContain('claude.ai Gmail')
     expect(out).not.toContain('claude_ai_Gmail')
-    expect(out.split('standing cost').length - 1).toBe(1)
+    expect(out.split('defined  ').length - 1).toBe(1)
   })
 
   it('labels the share row against MCP bytes only, not the whole session', () => {
@@ -127,13 +129,13 @@ describe('percentiles in the per-server table', () => {
     // Sorted latencies 10,20,30,40,50,60: nearest-rank p50 is index 2 (30ms),
     // not the old Math.floor(6/2)=3 (40ms).
     const calls = [10, 20, 30, 40, 50, 60].map((ms, i) => callWithMs(ms, i))
-    const out = renderReport({ probes: [probeFor()], calls, conns: [] })
+    const out = renderReport({ probes: [probeFor()], calls, conns: [], loads: [] })
     expect(out).toContain('latency p50     30ms')
   })
 
   it('uses nearest-rank for p95, never returning the maximum at n = 20', () => {
     const calls = Array.from({ length: 20 }, (_, i) => callWithMs((i + 1) * 10, i))
-    const out = renderReport({ probes: [probeFor()], calls, conns: [] })
+    const out = renderReport({ probes: [probeFor()], calls, conns: [], loads: [] })
     // Sorted latencies 10..200. Nearest-rank p95 of 20 values is index 18 -> 190ms,
     // not the maximum (200ms) the old Math.floor(len*0.95) formula gave.
     expect(out).toContain('latency p95     190ms')
@@ -148,7 +150,7 @@ describe('the baseline block', () => {
       server: null, tool: 'Read', builtin: true, ms: 5, in_bytes: 1, out_bytes,
       ok: true, err: null, id: `b${i}`,
     }))
-    const out = renderReport({ probes: [], calls: builtins, conns: [] })
+    const out = renderReport({ probes: [], calls: builtins, conns: [], loads: [] })
     // Mean of 1,2,3,4,100 is 22; nearest-rank median is 3.
     expect(out).toContain('3 bytes median')
     expect(out).not.toContain('22 bytes median')

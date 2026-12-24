@@ -8,6 +8,8 @@
 - It records the size of tool results, never the results themselves. What came
   back is usually the most sensitive thing in a session, and a monitor that logs
   payloads is a second copy of your data in a place nobody is guarding.
+- It reads session transcripts for the tool names and definition sizes they hold.
+  It never stores a message, a tool argument, a search query or a definition.
 - It does not record server command lines, environments or URLs. `claude mcp
   list` prints API keys in its command column, and anything that logged what it
   enumerated would copy them somewhere they are not guarded.

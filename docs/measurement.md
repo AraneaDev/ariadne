@@ -2,13 +2,13 @@
 
 ## How it works
 
-Three sources, one append-only ledger under `~/.ariadne/`.
+Four sources, one append-only ledger under `~/.ariadne/`.
 
 Hooks record every tool call: its timing, the size of what went in and what came
 back, and whether it failed. A prober connects to each configured server at
 session start, out of band, asks what it exposes, measures the payload and
-disconnects. That is the only way to learn the standing cost, because no
-transcript and no log records a `tools/list` payload.
+disconnects. That gives the full size of what a server defines. No
+log records a `tools/list` payload.
 
 The third source is Claude Code's own MCP logs, which have been recording
 connection attempts on your machine for weeks. Ariadne reads them, which is why
@@ -21,7 +21,18 @@ Disabled servers, servers waiting for approval and servers that need you to sign
 in are recorded under their own status. If a call or a probe got through in the
 same session, that outweighs a failed status.
 
+The fourth source is the session transcript, read when you ask for a report.
+Claude Code sends some tool definitions with every request and only names the
+rest until they are needed. The transcript records which is which, so the report
+can separate what a server defines from what was loaded. This covers remote and
+plugin servers too. The first report over a long history takes a few seconds,
+because every known session is read once.
+
 ## Limits
+
+The transcript format is undocumented, and older sessions do not list what was
+sent. Ariadne then prints `unknown`. Subagents carry a tool list of their own,
+which is not counted.
 
 Token counts are estimates. Bytes are exact, and the byte figure is printed
 beside every token figure.
@@ -36,11 +47,11 @@ early costs less than its size suggests.
 Latency includes the work the server actually did, so a slow server and a server
 doing something hard look identical from here.
 
-Standing cost for remote servers is unmeasured. The prober speaks stdio only,
+The defined size of remote servers is unmeasured. The prober speaks stdio only,
 so an HTTP or SSE server, whether or not it uses OAuth, gets a row that says
 `unmeasured` rather than a guess.
 
-Standing cost for plugin-provided MCP servers is unmeasured too. The prober
+The defined size of plugin-provided MCP servers is unmeasured too. The prober
 resolves a server's launch command from project `.mcp.json` and user
 `~/.claude.json` only; a server supplied by a plugin keeps its configuration
 inside the plugin's own directory instead, so those rows say `unmeasured

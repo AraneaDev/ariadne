@@ -158,6 +158,7 @@ export interface Paths {
   calls: string
   probes: string
   conns: string
+  loads: string
   pending: string
   schemaVersion: string
 }
@@ -173,6 +174,7 @@ export function paths(): Paths {
     calls: join(root, 'calls'),
     probes: join(root, 'probes'),
     conns: join(root, 'conns'),
+    loads: join(root, 'loads'),
     pending: join(root, 'pending'),
     schemaVersion: join(root, 'schema-version'),
   }

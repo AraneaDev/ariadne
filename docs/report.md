@@ -4,8 +4,10 @@
 
 Per server, per session or across every project on the machine:
 
-- **standing cost**, the bytes of tool definitions injected into every request
-  before any work happens
+- **defined**, the bytes of every tool definition the server offers
+- **loaded**, what reached the context window: the definitions sent with every
+  request, how many tools were deferred, and how many of those were fetched later.
+  `unknown` means the transcript did not record it
 - **reach**, tools exposed against tools ever called
 - **calls**, count and per tool
 - **latency**, p50 and p95, above a minimum sample only
@@ -22,7 +24,7 @@ The table is the boring half. The findings under it are the reason to run it,
 and each one names its evidence:
 
 - **paid for, never used.** Five servers were connected all session, four were
-  never called, and those four were paid for on every turn regardless.
+  never called, and those four sent definitions with every request regardless.
 - **larger than advertised.** A tool describes itself in nine words and returns
   38 KB on average.
 - **configured, absent.** A server has failed to connect for six days. Its tools
