@@ -10,6 +10,7 @@
   "homepage": "https://github.com/AraneaDev/ariadne",
   "repository": "https://github.com/AraneaDev/ariadne",
   "license": "MIT",
+  "types": "./types/index.d.ts",
   "keywords": [
     "mcp",
     "observability",

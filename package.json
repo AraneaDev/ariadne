@@ -13,6 +13,8 @@
   "scripts": {
     "build:hook": "bun run scripts/build-hook.ts",
     "test": "bun test",
+    "media": "bun run scripts/pane-media.ts",
+    "test:mod": "scripts/test-mod.sh",
     "test:coverage": "bun test --coverage",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

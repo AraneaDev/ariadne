@@ -26,6 +26,8 @@ remember to copy by hand.
 bun run lint          # eslint
 bun run typecheck     # tsc --noEmit
 bun run test          # bun test
+bun run test:mod      # the pane and the tool, needs the claude CLI
+bun run media         # redraw the images of the pane, needs rsvg-convert and ffmpeg
 bun run lint:docs     # markdownlint against the docs
 bun run check         # lint, typecheck and test, in that order
 ```

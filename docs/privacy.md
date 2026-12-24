@@ -15,9 +15,10 @@
   enumerated would copy them somewhere they are not guarded.
 - It does not send anything anywhere. There is no network code beyond the
   prober's connections to your own configured servers, and no export format.
-- It does not add anything to your context window unless you asked for a report.
-  A tool whose subject is the cost of things sitting in your context has no
-  business sitting in it. The one exception is the first session after install,
+- It adds one thing to your context window: the name of its deferred `ariadne_costs`
+  tool. The definition follows only when Claude needs it. A tool whose subject is
+  the cost of things sitting in your context has no business sitting in it.
+  Nothing else is added unless you ask for a report. The one exception is the first session after install,
   which prints a single system message while its hook binary builds in the
   background, and never again after that.
 
