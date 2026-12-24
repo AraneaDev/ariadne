@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.1.0](https://github.com/AraneaDev/ariadne/compare/v1.0.0...v1.1.0) (2026-12-24)
+
+
+### Features
+
+* add a live pane and a tool that shows what each server costs ([113af9f](https://github.com/AraneaDev/ariadne/commit/113af9fcf3a4487468f087b919ed0e5db245ee7e))
+* lead the report with findings and one row per server ([e761a19](https://github.com/AraneaDev/ariadne/commit/e761a1910ff561152dcbb3202e77530304cdbb7e))
+* report how often each server's calls fail ([9961a77](https://github.com/AraneaDev/ariadne/commit/9961a77d4846ba79eacd9848e37f5414af949030))
+* separate loaded tool definitions from defined ones ([6a48027](https://github.com/AraneaDev/ariadne/commit/6a48027903877320dec93b758bbedeb5aa1eade9))
+
+
+### Fixes
+
+* stop reporting reachable servers as failed connections ([8106d7a](https://github.com/AraneaDev/ariadne/commit/8106d7a445ddf3f9e907a11ec52ff96a78c84eb1))
+
 ## [1.0.0](https://github.com/AraneaDev/ariadne/compare/v0.0.11...v1.0.0) (2026-12-15)
 
 
