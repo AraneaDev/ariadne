@@ -71,7 +71,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS is a required check on pull requests, so a push to main has already
+        # passed it. GitHub often has no macOS machine free, and waiting for one
+        # turned main red without running a step.
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ needs.docs-scope.outputs.docs_only == 'true' && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: 10
     steps:

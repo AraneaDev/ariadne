@@ -32,7 +32,8 @@ bun run lint:docs     # markdownlint against the docs
 bun run check         # lint, typecheck and test, in that order
 ```
 
-All of it runs in CI, on Linux and macOS.
+CI runs lint, typecheck, tests and the docs checks. Pull requests run on Linux and macOS,
+pushes to `main` on Linux only. `test:mod` and `media` run locally.
 
 ## The hot path must never throw
 
