@@ -19,7 +19,7 @@ import { detail, overview, type PaneRow, type PaneScreen } from '../hooks/layout
 const OUT = process.argv[2] ?? join(import.meta.dir, '../docs/media')
 const COLUMNS = 74
 /** The screenshots are as high as a pane beside a chat in a large window. */
-const LINES = 58
+const LINES = 45
 const CELL = { width: 8.43, height: 19 }
 const PAD = 22
 
