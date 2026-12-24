@@ -5,6 +5,7 @@ import type { AriadneLook, AriadneReport, AriadneScope, ReportModel } from '../t
 import { ariadne } from './ariadne'
 import { chooseForPane, colorDepth } from './kit/colours'
 import { paint } from './kit/paint'
+import { groups } from './kit/parts'
 import { detail, notice, overview } from './layout'
 import type { PaneRow, Press, View } from './layout'
 
@@ -60,16 +61,21 @@ async function refresh($: EngineInterface): Promise<void> {
   }
 }
 
-/** Reads what decides the colours. What cannot be read leaves the pane in Claude's own. Never throws. */
-async function readLook($: EngineInterface): Promise<void> {
-  const [rows, COLORTERM, TERM, WT_SESSION] = await Promise.all([
-    $.config.list().catch(() => []),
-    $.env.get('COLORTERM').catch(() => undefined),
-    $.env.get('TERM').catch(() => undefined),
-    $.env.get('WT_SESSION').catch(() => undefined),
-  ]).catch(() => [[], undefined, undefined, undefined] as const)
-  const theme = rows.find((row) => row.key === 'theme')?.value
-  await update($, look, () => ({ theme: typeof theme === 'string' ? theme : null, depth: colorDepth({ COLORTERM, TERM, WT_SESSION }) })).catch(() => {})
+/**
+ * What decides the colours. A Claude Code that cannot say leaves the pane in
+ * its own colours: an older one may not have `config` or `env` at all, and the
+ * pane has to open there too. Never throws.
+ */
+export async function lookOf($: EngineInterface): Promise<AriadneLook> {
+  try {
+    const [rows, COLORTERM, TERM, WT_SESSION] = await Promise.all([
+      $.config.list(), $.env.get('COLORTERM'), $.env.get('TERM'), $.env.get('WT_SESSION'),
+    ])
+    const theme = rows.find((row) => row.key === 'theme')?.value
+    return { theme: typeof theme === 'string' ? theme : null, depth: colorDepth({ COLORTERM, TERM, WT_SESSION }) }
+  } catch {
+    return { theme: null, depth: 'basic' }
+  }
 }
 
 /** What the pane shows now. */
@@ -99,7 +105,8 @@ export function costPane(on: On): void {
     await update($, isOpen, () => true)
     await update($, server, () => null)
     await update($, focused, () => null)
-    await readLook($)
+    const seen = await lookOf($)
+    await update($, look, () => seen)
     // An older Claude Code refuses `backgroundColor`, and gets the pane on its own fill.
     await $.ui.open({ id: PANE, title: 'Ariadne', backgroundColor: 'transparent' }).catch(() => $.ui.open({ id: PANE, title: 'Ariadne' }))
     void refresh($)
@@ -139,15 +146,16 @@ export function costPane(on: On): void {
     const width = Math.max(30, e.props.bodyColumns)
     const set = chooseForPane({ theme: seen.theme, surface: e.surface, depth: seen.depth })
     const rows = await rowsOf($, { width, focused: e.props.isFocused ? ring : null, isTerminal })
+    // Claude Code refuses `mono` on a Box in older versions, and then draws nothing at all.
+    const face = isTerminal ? {} : { mono: true }
     return (
-      <Box flexDirection="column" {...(isTerminal ? {} : { mono: true })}>
+      <Box flexDirection="column">
         {rows.map((row, i) => (
           <Box key={`row-${i}`} width={width} height={1} overflow="hidden">
-            {row.map((s) => {
-              const p = s.press
-              const text = <Text wrap="truncate-end" {...paint(s, set)}>{s.text}</Text>
-              return p === undefined ? text : (
-                <Button key={s.key ?? JSON.stringify(p)} plain onPress={() => press($, p)}>{text}</Button>
+            {groups(row).map(({ segments, press: p, key, hotkey }) => {
+              const pieces = segments.map((s) => <Text wrap="truncate-end" {...face} {...paint(s, set)}>{s.text}</Text>)
+              return p === undefined ? pieces : (
+                <Button key={key ?? JSON.stringify(p)} plain {...(hotkey === undefined ? {} : { hotkey })} onPress={() => press($, p)}>{pieces}</Button>
               )
             })}
           </Box>

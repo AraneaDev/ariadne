@@ -9,7 +9,11 @@ import { TOKENS } from './tokens'
  * colour is for; paint.ts and ansi.ts turn that into a colour.
  */
 
-/** A run of text in one style. `press` is whatever the tool wants back when it is pressed, `key` its address. */
+/**
+ * A run of text in one style. `press` is whatever the tool wants back when it
+ * is pressed, `key` its address, and `hotkey` the key that presses it too.
+ * Neighbours with the same `key` are one button; see `groups`.
+ */
 export interface Segment<P = never> {
   text: string
   tone?: Tone
@@ -17,6 +21,7 @@ export interface Segment<P = never> {
   fill?: Tone
   press?: P
   key?: string
+  hotkey?: string
 }
 
 /** One line. */
@@ -39,6 +44,9 @@ const WIDE_ENOUGH_FOR_FOUR = 64
 /** A context shorter than this says nothing, so it is left out. */
 const SHORTEST_CONTEXT = 6
 
+/** Below this there is no room for a chip and the signs beside it. */
+const NARROWEST_TABS = 8
+
 export const BLANK: Row = [{ text: ' ' }]
 
 /** How many cells a row takes. */
@@ -58,6 +66,33 @@ export function clip<P>(row: Row<P>, width: number): Row<P> {
     // A space more than there is room for makes `fit` show the cut.
     out.push(fits ? s : { ...s, text: fit(s.text + ' '.repeat(left + 1), left) })
     left -= size
+  }
+  return out
+}
+
+/** What is drawn as one element: a run of plain text, or a button with all its pieces. */
+export interface Group<P = never> {
+  segments: Row<P>
+  press?: P
+  key?: string
+  hotkey?: string
+}
+
+/** A row as the elements to draw. The pieces of one button come together, so a press lands anywhere on it. */
+export function groups<P>(row: Row<P>): Group<P>[] {
+  const out: Group<P>[] = []
+  for (const s of row) {
+    const last = out.at(-1)
+    if (s.press !== undefined && s.key !== undefined && last?.press !== undefined && last.key === s.key) {
+      last.segments.push(s)
+      continue
+    }
+    out.push({
+      segments: [s],
+      ...(s.press === undefined ? {} : { press: s.press }),
+      ...(s.key === undefined ? {} : { key: s.key }),
+      ...(s.hotkey === undefined ? {} : { hotkey: s.hotkey }),
+    })
   }
   return out
 }
@@ -94,6 +129,7 @@ export function tabs<P>(items: readonly { label: string; press: P; key?: string 
     if (to + 1 < items.length && size(from, to + 1) <= width - 4) [to, isGrown] = [to + 1, true]
     if (from > 0 && size(from - 1, to) <= width - 4) [from, isGrown] = [from - 1, true]
   }
+  if (width < NARROWEST_TABS) return clip<P>([{ text: labels[active] ?? '', tone: 'accent', bold: true }], width)
   const row: Row<P> = from > 0 ? [{ text: '… ', tone: 'quiet' }] : []
   for (let i = from; i <= to; i++) {
     const item = items[i]!
@@ -125,7 +161,7 @@ export function tiles(items: readonly Tile[], width: number): Row[] {
     const figures: Row = []
     for (const [i, tile] of items.slice(at, at + across).entries()) {
       const own = Math.floor((width - (across - 1)) / across) + (i < (width - (across - 1)) % across ? 1 : 0)
-      const room = own - 2
+      const room = Math.max(0, own - 2)
       const edge: Row = [{ text: '▎', tone: STATE_TONES[tile.state], fill: 'panel' }, { text: ' ', fill: 'panel' }]
       const figure = clean(tile.figure)
       const remark = ` ${clean(tile.remark ?? '')}`
@@ -142,7 +178,7 @@ export function tiles(items: readonly Tile[], width: number): Row[] {
         { text: fit(isRemarked ? remark : '', room - size), tone: 'quiet', fill: 'panel' },
       )
     }
-    rows.push(labels, figures)
+    rows.push(clip<never>(labels, width), clip<never>(figures, width))
   }
   return rows
 }
@@ -160,6 +196,7 @@ export function panel<P>({ title, note, rows }: { title: string; note?: string; 
   const line = (content: Row<P>, fill: Tone, edge: Segment<P>): Row<P> => {
     const inside = clip(content, roomIn(width))
     const rest = Math.max(0, width - 2 - sizeOf(inside))
+    if (width < 3) return clip<P>([{ ...edge, fill }, { text: ' ', fill }], width)
     return [{ ...edge, fill }, { text: ' ', fill }, ...inside.map((s) => ({ ...s, fill: s.fill ?? fill })), { text: ' '.repeat(rest), fill }]
   }
   const none: Segment<P> = { text: ' ' }
@@ -186,6 +223,7 @@ export function panel<P>({ title, note, rows }: { title: string; note?: string; 
 /** A share as a line. Anything above zero fills at least one cell. */
 export function bar(part: number, whole: number, width: number, state?: State): Row {
   const share = whole > 0 ? Math.min(1, part / whole) : 0
+  if (width <= 0) return []
   const filled = part > 0 ? Math.min(width, Math.max(1, Math.round(share * width))) : 0
   const row: Row = [
     { text: '━'.repeat(filled), tone: state === undefined ? 'accent' : STATE_TONES[state] },
@@ -194,11 +232,21 @@ export function bar(part: number, whole: number, width: number, state?: State): 
   return row.filter((s) => s.text !== '')
 }
 
-/** The keys that work here. One that does not fit whole is left out, with those after it. */
-export function footer(keys: readonly { key: string; does: string }[], width: number): Row {
-  const row: Row = []
-  for (const { key, does } of keys) {
-    const next: Row = [...(row.length > 0 ? [{ text: '  ' }] : []), { text: key, tone: 'accent' }, { text: ` ${clean(does)}`, tone: 'quiet' }]
+/**
+ * The keys that work here. One that does not fit whole is left out, with those after it.
+ *
+ * With `press` the item is a button and its key a hotkey, which works only
+ * while the button is drawn. Leave `press` out for a key Claude Code handles itself.
+ */
+export function footer<P = never>(keys: readonly { key: string; does: string; press?: P }[], width: number): Row<P> {
+  const row: Row<P> = []
+  for (const { key, does, press } of keys) {
+    const button = press === undefined ? {} : { press, key: `key:${key}`, hotkey: key }
+    const next: Row<P> = [
+      ...(row.length > 0 ? [{ text: '  ' }] : []),
+      { text: key, tone: 'accent', ...button },
+      { text: ` ${clean(does)}`, tone: 'quiet', ...button },
+    ]
     if (sizeOf(row) + sizeOf(next) > width) break
     row.push(...next)
   }

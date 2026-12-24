@@ -1,44 +1,47 @@
 // AraneaDev UI kit 0.1.0, a copy from aranea-marketplace/ui-kit. Do not edit it here.
-/** Text measured in terminal cells. The brand's marks are two cells wide, so `length` will not do. */
+/**
+ * Text measured in terminal cells, one character as a person sees it at a
+ * time. The brand's marks and most emoji take two cells, and an emoji can be
+ * made of several code points, so neither `length` nor a code point will do.
+ */
+const characters = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
-const WIDE: readonly (readonly [number, number])[] = [
-  [0x1100, 0x115f], [0x2e80, 0x303e], [0x3041, 0x33ff], [0x3400, 0x4dbf], [0x4e00, 0x9fff], [0xa000, 0xa4cf],
-  [0xac00, 0xd7a3], [0xf900, 0xfaff], [0xfe30, 0xfe6f], [0xff00, 0xff60], [0xffe0, 0xffe6],
-  [0x1f300, 0x1f64f], [0x1f680, 0x1f6ff], [0x1f900, 0x1f9ff], [0x20000, 0x3fffd],
-]
+/** Asian scripts in full width, whatever follows them. */
+const WIDE = /^[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u
+/** Drawn as a picture: by itself, or because the text asks for it with U+FE0F. */
+const PICTURE = /^\p{Emoji_Presentation}|\ufe0f/u
+const NOTHING = /^[\p{M}\p{Cf}\p{Cc}]+$/u
+/** What a tool draws itself: letters, lines, blocks, arrows and the signs. One cell each, and measured on every draw. */
+const SIMPLE = /^[ -~\u00a1-\u00ac\u00ae-\u02ff\u2010-\u2027\u2030-\u205e\u2190-\u21ff\u2500-\u25fc\u2713\u2715]*$/u
 
-function cellsOf(char: string): number {
-  // Nearly everything a tool writes is plain ASCII, and a pane measures it on every draw.
-  if (char >= ' ' && char <= '~') return 1
-  if (/^[\p{Mn}\p{Me}\p{Cf}\p{Cc}]$/u.test(char)) return 0
-  const code = char.codePointAt(0) ?? 0
-  return WIDE.some(([from, to]) => code >= from && code <= to) ? 2 : 1
-}
+const split = (text: string): string[] => Array.from(characters.segment(text), (s) => s.segment)
+const cellsOf = (character: string): number => (NOTHING.test(character) ? 0 : WIDE.test(character) || PICTURE.test(character) ? 2 : 1)
 
 /** How many cells a text takes. */
 export function cells(text: string): number {
-  if (/^[ -~]*$/u.test(text)) return text.length
-  let sum = 0
-  for (const char of text) sum += cellsOf(char)
-  return sum
+  return SIMPLE.test(text) ? text.length : split(text).reduce((sum, c) => sum + cellsOf(c), 0)
 }
 
-/** Text a tool did not write itself, without what could move the cursor or change colours. A line break or tab becomes a space. */
+/**
+ * Text a tool did not write itself, without what could move the cursor, change
+ * colours or turn the direction of a line around. A line break or tab becomes a space.
+ */
 export function clean(text: string): string {
-  return text.replace(/[\t\n\r]+/gu, ' ').replace(/\p{Cc}/gu, '')
+  return text.replace(/[\t\n\r\u2028\u2029]+/gu, ' ').replace(/[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '')
 }
 
 /** Text cut or padded to exactly `width` cells. A cut shows as `…`. */
 export function fit(text: string, width: number): string {
+  if (width <= 0) return ''
   const size = cells(text)
   if (size <= width) return text + ' '.repeat(width - size)
   const room = width < 2 ? width : width - 1
   let out = ''
   let used = 0
-  for (const char of text) {
-    const next = cellsOf(char)
+  for (const character of split(text)) {
+    const next = cellsOf(character)
     if (used + next > room) break
-    out += char
+    out += character
     used += next
   }
   if (width >= 2) {
