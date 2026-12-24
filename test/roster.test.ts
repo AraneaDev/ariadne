@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'bun:test'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseRoster, resolveSpawn } from '../src/probe/roster'
@@ -92,6 +92,47 @@ describe('resolveSpawn', () => {
       mcpServers: { dup: { command: '/bin/project' } },
     }))
     expect(resolveSpawn('dup', project)?.command).toBe('/bin/project')
+  })
+
+  describe('for a server a plugin provides', () => {
+    const install = (name: string, files: Record<string, object>, market = 'm'): string => {
+      const root = join(home, 'cache', market, name)
+      mkdirSync(join(root, '.claude-plugin'), { recursive: true })
+      for (const [file, body] of Object.entries(files)) writeFileSync(join(root, file), JSON.stringify(body))
+      return root
+    }
+    const index = (plugins: Record<string, string>): void => {
+      mkdirSync(join(home, '.claude/plugins'), { recursive: true })
+      writeFileSync(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({
+        plugins: Object.fromEntries(Object.entries(plugins).map(([id, installPath]) => [id, [{ installPath }]])),
+      }))
+    }
+    const server = { srv: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/s.mjs'] } }
+
+    it('finds it in .mcp.json, wrapped or not, and in the manifest', () => {
+      const roots = {
+        'a@m': install('a', { '.mcp.json': { mcpServers: server } }),
+        'b@m': install('b', { '.mcp.json': server }),
+        'c@m': install('c', { '.claude-plugin/plugin.json': { mcpServers: server } }),
+      }
+      index(roots)
+      for (const [id, root] of Object.entries(roots)) {
+        const spec = resolveSpawn(`plugin:${id.split('@')[0]}:srv`, project)
+        expect(spec?.args).toEqual([`${root}/s.mjs`])
+        expect(spec?.env.CLAUDE_PLUGIN_ROOT).toBe(root)
+      }
+    })
+
+    it('leaves it alone when a setting it needs is not known', () => {
+      index({ 'a@m': install('a', { '.mcp.json': { srv: { command: 'x', args: ['${user_config_that_is_absent}'] } } }) })
+      expect(resolveSpawn('plugin:a:srv', project)).toBeNull()
+    })
+
+    it('does not guess between two plugins of the same name', () => {
+      const files = { '.mcp.json': server }
+      index({ 'a@m': install('a', files), 'a@n': install('a', files, 'n') })
+      expect(resolveSpawn('plugin:a:srv', project)).toBeNull()
+    })
   })
 
   it('returns null for a server with no command', () => {

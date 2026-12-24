@@ -3,13 +3,17 @@ import { backfill } from './backfill'
 import { readCalls, readProbes } from './ledger'
 import { importLoads } from './loads'
 import { runProbes } from './probe/run'
-import { renderReport, sliceFor } from './report'
+import { buildModel } from './model'
+import { matchServers, renderReport, renderServer, sliceFor } from './report'
 import { paths } from './paths'
 import { rmSync } from 'node:fs'
+import type { ReportModel } from '../types'
 
 const USAGE = `ariadne: measures what your installed MCP servers cost you
 
   ariadne report [--session <id>] [--project <slug>]   what it found
+                 [--json]                              the same, as data
+  ariadne server <name> [--session <id>]               everything about one server
   ariadne probe                                        measure what each server defines
   ariadne backfill                                     import Claude Code's connection history
   ariadne purge                                        delete the ledger
@@ -34,16 +38,37 @@ export function flag(argv: string[], name: string): string | undefined {
   return v === undefined || v === '' || v.startsWith('--') ? undefined : v
 }
 
+/**
+ * Read what the ledger and the transcripts hold for this command's scope.
+ * @param argv The arguments after the subcommand.
+ * @returns The report.
+ */
+function load(argv: string[]): ReportModel {
+  const session = flag(argv, '--session')
+  importLoads(session === undefined ? [...readCalls(), ...readProbes()].map((e) => e.session) : [session])
+  return buildModel(sliceFor({ session, project: flag(argv, '--project') }))
+}
+
 const [command = 'report', ...rest] = process.argv.slice(2)
 
 switch (command) {
   case 'report': {
-    const session = flag(rest, '--session')
-    importLoads(session === undefined ? [...readCalls(), ...readProbes()].map((e) => e.session) : [session])
-    process.stdout.write(renderReport(sliceFor({
-      session,
-      project: flag(rest, '--project'),
-    })))
+    const model = load(rest)
+    process.stdout.write(rest.includes('--json') ? `${JSON.stringify(model)}\n` : renderReport(model))
+    break
+  }
+  case 'server': {
+    const name = rest[0]?.startsWith('--') ? undefined : rest[0]
+    const model = load(rest)
+    const matches = name === undefined ? [] : matchServers(model, name)
+    const [only] = matches
+    if (matches.length === 1 && only) {
+      process.stdout.write(renderServer(model, only))
+    } else {
+      const which = matches.length > 0 ? matches : model.servers
+      process.stdout.write(`ariadne: ${matches.length > 0 ? 'more than one server matches' : 'name one of these servers'}: ${which.map((s) => s.name).join(', ')}\n`)
+      process.exitCode = 1
+    }
     break
   }
   case 'probe': {

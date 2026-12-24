@@ -46,6 +46,11 @@ describe('handle', () => {
     expect(readCalls()[0]?.ms).toBeGreaterThanOrEqual(10)
   })
 
+  it('prefers the duration Claude Code reports, which leaves out the permission prompt', () => {
+    handle({ ...base, hook_event_name: 'PostToolUse', tool_response: 'x', duration_ms: 42 })
+    expect(readCalls()[0]?.ms).toBe(42)
+  })
+
   it('records a call with null timing when the Pre marker is missing', () => {
     handle({ ...base, hook_event_name: 'PostToolUse', tool_response: 'x' })
     expect(readCalls()[0]?.ms).toBeNull()

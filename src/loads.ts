@@ -88,7 +88,7 @@ export function loadsFrom(lines: Iterable<string>, session: string): LoadEvent[]
   const surfaced = new Map<string, number>()
   const deferred = new Set<string>()
   const fetched = new Set<string>()
-  const called = new Set<string>()
+  const called = new Map<string, number>()
 
   for (const raw of lines) {
     if (!MARKERS.some((m) => raw.includes(m))) continue
@@ -117,7 +117,7 @@ export function loadsFrom(lines: Iterable<string>, session: string): LoadEvent[]
     } else if (line.type === 'user') {
       for (const name of referencedTools(line.message?.content)) fetched.add(name)
     } else if (line.type === 'assistant') {
-      for (const name of calledTools(line.message?.content)) called.add(name)
+      for (const name of calledTools(line.message?.content)) called.set(name, (called.get(name) ?? 0) + 1)
     }
   }
   if (snapshot === null) return []
@@ -130,7 +130,7 @@ export function loadsFrom(lines: Iterable<string>, session: string): LoadEvent[]
     if (existing) return existing
     const made: LoadEvent = {
       v: 1, t: 'load', ts, session, project, source: 'transcript', server,
-      upfront_tools: 0, upfront_bytes: 0, deferred_tools: 0, fetched: [], called: [],
+      upfront_tools: 0, upfront_bytes: 0, deferred_tools: 0, fetched: [], called: [], uses: {},
     }
     byServer.set(server, made)
     return made
@@ -151,9 +151,12 @@ export function loadsFrom(lines: Iterable<string>, session: string): LoadEvent[]
     const { server, tool } = splitToolName(name)
     if (server !== null && !upfront.has(name)) entry(server).fetched.push(tool)
   }
-  for (const name of called) {
+  for (const [name, count] of called) {
     const { server, tool } = splitToolName(name)
-    if (server !== null) entry(server).called.push(tool)
+    if (server === null) continue
+    const e = entry(server)
+    e.called.push(tool)
+    e.uses = { ...e.uses, [tool]: count }
   }
   return [...byServer.values()]
 }

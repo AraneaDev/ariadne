@@ -2,9 +2,17 @@ import { beforeEach, describe, expect, it } from 'bun:test'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { renderReport, sliceFor } from '../src/report'
+import { buildModel } from '../src/model'
+import { matchServers, renderReport, renderServer, sliceFor } from '../src/report'
 import { appendCall } from '../src/ledger'
 import type { CallEvent, LedgerSlice, ProbeEvent } from '../src/findings'
+
+const report = (s: LedgerSlice): string => renderReport(buildModel(s))
+const detail = (s: LedgerSlice, name: string): string => {
+  const model = buildModel(s)
+  const [server] = matchServers(model, name)
+  return server ? renderServer(model, server) : ''
+}
 
 const slice: LedgerSlice = {
   probes: [{
@@ -33,57 +41,59 @@ const slice: LedgerSlice = {
 }
 
 describe('renderReport', () => {
-  const out = renderReport(slice)
+  const out = report(slice)
+  const row = (name: string): string | undefined => out.split('\n').find((l) => l.startsWith(`  ${name}  `))
 
-  it('lists each server with its standing cost', () => {
-    expect(out).toContain('knossos')
-    expect(out).toContain('41,822')
+  it('puts what stands out before the table', () => {
+    expect(out.indexOf('Findings')).toBeGreaterThan(-1)
+    expect(out.indexOf('Findings')).toBeLessThan(out.indexOf('Servers'))
   })
 
-  it('marks an unmeasurable server as unmeasured rather than guessing', () => {
-    expect(out).toContain('claude.ai Gmail')
-    expect(out).toContain('unmeasured')
-    expect(out).not.toMatch(/claude\.ai Gmail.*\d+ bytes/)
+  it('gives each server one row', () => {
+    expect(row('knossos')).toMatch(/\?\s+\?\s+1\/2\s+1\s+\?$/)
+    expect(out.split('knossos').length - 1).toBe(1)
   })
 
-  it('marks every token figure as an estimate', () => {
-    expect(out).toContain('estimated')
+  it('marks what nobody measured instead of guessing', () => {
+    expect(row('claude.ai Gmail')).toMatch(/\?\s+\?\s+0\/\?\s+0\s+-$/)
+    expect(out).toContain('A ? was not recorded')
   })
 
-  it('separates built-ins into a baseline block', () => {
-    expect(out).toContain('Baseline')
-    expect(out).toContain('Read')
-  })
-
-  it('prints the findings under the table', () => {
-    expect(out.indexOf('Findings')).toBeGreaterThan(out.indexOf('knossos'))
+  it('mentions the built-in tools as a baseline', () => {
+    expect(out).toContain("Baseline: 1 calls to Claude Code's built-in tools")
   })
 
   it('says so plainly when there is nothing to report', () => {
-    expect(renderReport({ calls: [], probes: [], conns: [], loads: [] })).toContain('No measurements yet')
+    expect(report({ calls: [], probes: [], conns: [], loads: [] })).toContain('No measurements yet')
   })
 
-  it('prints every axis the readme promises', () => {
-    for (const row of ['defined  ', 'reach', 'calls', 'returned', 'largest', 'share', 'latency p50', 'latency p95']) {
-      expect(out).toContain(row)
+  it('puts several findings of one kind under one heading', () => {
+    const probe = slice.probes[0] as ProbeEvent
+    const tools = Array.from({ length: 7 }, (_, i) => ({ name: `t${i}`, desc_bytes: 5, schema_bytes: 1, schema_hash: `x${i}` }))
+    const calls = tools.flatMap((t) => Array.from({ length: 5 }, () => ({ ...(slice.calls[0] as CallEvent), tool: t.name })))
+    const grouped = report({ ...slice, probes: [{ ...probe, tools }], calls })
+    expect(grouped).toContain('7 tools return far more than their description implies')
+    expect(grouped).toContain('and 2 more')
+  })
+})
+
+describe('renderServer', () => {
+  const out = detail(slice, 'knossos')
+
+  it('prints every axis the docs promise', () => {
+    for (const label of ['defined  ', 'loaded', 'reach', 'calls', 'errors', 'returned', 'largest', 'share', 'latency p50', 'latency p95']) {
+      expect(out).toContain(label)
     }
+    expect(out).toContain('41,822')
+  })
+
+  it('marks an unmeasurable server as unmeasured and every token figure as an estimate', () => {
+    expect(detail(slice, 'claude.ai Gmail')).toContain('unmeasured (remote-unmeasured)')
+    expect(out).toContain('estimated')
   })
 
   it('prints a dash rather than a percentile below the sample floor', () => {
     expect(out).toContain('latency p95     -')
-  })
-
-  it('prints one row for a server the sources spell differently', () => {
-    const mixed: LedgerSlice = {
-      probes: [{ ...(slice.probes[0] as ProbeEvent), server: 'claude.ai Gmail' }],
-      calls: [{ ...(slice.calls[0] as CallEvent), server: 'claude_ai_Gmail', tool: 'send' }],
-      conns: [],
-      loads: [],
-    }
-    const out = renderReport(mixed)
-    expect(out).toContain('claude.ai Gmail')
-    expect(out).not.toContain('claude_ai_Gmail')
-    expect(out.split('defined  ').length - 1).toBe(1)
   })
 
   it('labels the share row against MCP bytes only, not the whole session', () => {
@@ -92,6 +102,17 @@ describe('renderReport', () => {
 
   it('prints no error rate for calls recorded before failures were', () => {
     expect(out).toContain('errors          unknown')
+  })
+
+  it('treats a server the sources spell differently as one', () => {
+    const mixed: LedgerSlice = {
+      probes: [{ ...(slice.probes[0] as ProbeEvent), server: 'claude.ai Gmail' }],
+      calls: [{ ...(slice.calls[0] as CallEvent), server: 'claude_ai_Gmail', tool: 'send' }],
+      conns: [],
+      loads: [],
+    }
+    expect(buildModel(mixed).servers.map((s) => s.name)).toEqual(['claude.ai Gmail'])
+    expect(matchServers(buildModel(mixed), 'gmail')).toHaveLength(1)
   })
 })
 
@@ -129,13 +150,13 @@ describe('percentiles in the per-server table', () => {
     // Sorted latencies 10,20,30,40,50,60: nearest-rank p50 is index 2 (30ms),
     // not the old Math.floor(6/2)=3 (40ms).
     const calls = [10, 20, 30, 40, 50, 60].map((ms, i) => callWithMs(ms, i))
-    const out = renderReport({ probes: [probeFor()], calls, conns: [], loads: [] })
+    const out = detail({ probes: [probeFor()], calls, conns: [], loads: [] }, 'x')
     expect(out).toContain('latency p50     30ms')
   })
 
   it('uses nearest-rank for p95, never returning the maximum at n = 20', () => {
     const calls = Array.from({ length: 20 }, (_, i) => callWithMs((i + 1) * 10, i))
-    const out = renderReport({ probes: [probeFor()], calls, conns: [], loads: [] })
+    const out = detail({ probes: [probeFor()], calls, conns: [], loads: [] }, 'x')
     // Sorted latencies 10..200. Nearest-rank p95 of 20 values is index 18 -> 190ms,
     // not the maximum (200ms) the old Math.floor(len*0.95) formula gave.
     expect(out).toContain('latency p95     190ms')
@@ -144,16 +165,14 @@ describe('percentiles in the per-server table', () => {
 })
 
 describe('the baseline block', () => {
-  it('prints the real median, not the mean', () => {
+  it('holds the real median, not the mean', () => {
     const builtins: CallEvent[] = [1, 2, 3, 4, 100].map((out_bytes, i) => ({
       v: 1, t: 'call', ts: '2026-09-01T10:00:00.000Z', session: 's1', project: 'p', source: 'hook',
       server: null, tool: 'Read', builtin: true, ms: 5, in_bytes: 1, out_bytes,
       ok: true, err: null, id: `b${i}`,
     }))
-    const out = renderReport({ probes: [], calls: builtins, conns: [], loads: [] })
     // Mean of 1,2,3,4,100 is 22; nearest-rank median is 3.
-    expect(out).toContain('3 bytes median')
-    expect(out).not.toContain('22 bytes median')
+    expect(buildModel({ probes: [], calls: builtins, conns: [], loads: [] }).baseline[0]?.median_bytes).toBe(3)
   })
 })
 
@@ -166,7 +185,7 @@ describe('the errors row', () => {
       ...(recorded ? { failures_recorded: true as const } : {}),
     }))
   const row = (events: CallEvent[], label = 'errors'): string | undefined =>
-    renderReport({ calls: events, probes: [], conns: [], loads: [] }).split('\n').find((l) => l.trim().startsWith(label))?.trim()
+    detail({ calls: events, probes: [], conns: [], loads: [] }, 'srv').split('\n').find((l) => l.trim().startsWith(label))?.trim()
 
   it('gives a rate once there are enough calls', () => {
     expect(row(calls(18, 2))).toBe('errors          2 of 20 calls (10.0%)')

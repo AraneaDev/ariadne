@@ -1,3 +1,4 @@
+import type { Finding } from '../types'
 import type { CallEvent, ConnEvent, LoadEvent, ProbeEvent, Source } from './types'
 
 export type { CallEvent, ConnEvent, ProbeEvent } from './types'
@@ -10,26 +11,10 @@ export interface LedgerSlice {
   loads: LoadEvent[]
 }
 
-/** The findings this version can produce. */
-export type FindingId =
-  | 'paid-for-never-used'
-  | 'larger-than-advertised'
-  | 'configured-absent'
-  | 'twice-over'
-  | 'low-reach'
-
 /** How much traffic the ledger has actually seen, counted over every tool call. */
 interface Observation {
   sessions: number
   calls: number
-}
-
-/** One thing worth telling you, with what it rests on. */
-export interface Finding {
-  id: FindingId
-  title: string
-  evidence: string[]
-  derivedFrom: Source[]
 }
 
 /**
@@ -67,6 +52,33 @@ const MIN_REACH_SESSIONS = 3
  */
 const MIN_OBSERVED_SESSIONS = 3
 const MIN_OBSERVED_CALLS = 25
+
+/**
+ * How much traffic a slice holds, built-ins included.
+ * @param slice The ledger slice.
+ * @returns Its sessions and calls.
+ */
+function observe(slice: LedgerSlice): Observation {
+  return { sessions: new Set(slice.calls.map((c) => c.session)).size, calls: slice.calls.length }
+}
+
+/**
+ * Whether that is enough traffic for "never called" to mean something.
+ * @param observed The traffic.
+ * @returns True above both floors.
+ */
+function isEnough(observed: Observation): boolean {
+  return observed.sessions >= MIN_OBSERVED_SESSIONS && observed.calls >= MIN_OBSERVED_CALLS
+}
+
+/**
+ * Whether a slice watched enough traffic to call a server unused.
+ * @param slice The ledger slice.
+ * @returns True above both floors.
+ */
+export function enoughWatched(slice: LedgerSlice): boolean {
+  return isEnough(observe(slice))
+}
 
 /**
  * Estimated tokens for a byte count.
@@ -213,7 +225,7 @@ function paidForNeverUsed(slice: LedgerSlice, observed: Observation): Finding[] 
   // "Never called" is a claim about what was watched, so it needs watching to have
   // happened. Below the floor the rule says nothing rather than reporting every
   // server it has just measured as unused.
-  if (observed.sessions < MIN_OBSERVED_SESSIONS || observed.calls < MIN_OBSERVED_CALLS) return []
+  if (!isEnough(observed)) return []
 
   const called = new Set([
     ...slice.calls.filter((c) => c.server !== null).map((c) => serverKey(c.server as string)),
@@ -223,7 +235,7 @@ function paidForNeverUsed(slice: LedgerSlice, observed: Observation): Finding[] 
   const loads = latestLoads(slice.loads)
   const size = (bytes: number): string => `${n(bytes)} bytes (~${n(estimateTokens(bytes))} estimated tokens)`
 
-  const idle: { evidence: string; sent: number }[] = []
+  const idle: { key: string; evidence: string; sent: number }[] = []
   for (const key of [...new Set([...probes.keys(), ...loads.keys()])].filter((k) => !called.has(k))) {
     const p = probes.get(key)
     const l = loads.get(key)
@@ -231,11 +243,13 @@ function paidForNeverUsed(slice: LedgerSlice, observed: Observation): Finding[] 
     if (l) {
       if (l.upfront_tools === 0) continue
       idle.push({
+        key,
         sent: l.upfront_bytes,
         evidence: `${server}: ${l.upfront_tools} of ${l.upfront_tools + l.deferred_tools} tools up front, ${size(l.upfront_bytes)} sent with every request`,
       })
     } else if (p?.ok && p.tool_count > 0) {
       idle.push({
+        key,
         sent: 0,
         evidence: `${server}: ${p.tool_count} tools, ${size(p.defs_bytes)} defined. How much of it was loaded was not recorded.`,
       })
@@ -249,6 +263,7 @@ function paidForNeverUsed(slice: LedgerSlice, observed: Observation): Finding[] 
     title: idle.length === 1
       ? `1 server was connected and never called`
       : `${idle.length} servers were connected and never called`,
+    servers: idle.map((i) => i.key),
     evidence: [
       ...idle.map((i) => i.evidence),
       ...(total > 0 ? [`Measured together: ${size(total)} on every request, whether or not you reach for them.`] : []),
@@ -278,6 +293,7 @@ function largerThanAdvertised(slice: LedgerSlice): Finding[] {
       out.push({
         id: 'larger-than-advertised',
         title: `mcp__${probe.server}__${tool.name} returns ${Math.round(mid / desc)} times what its description implies`,
+        servers: [serverKey(probe.server)],
         evidence: [
           `Description: ${n(desc)} bytes. Median result over ${sizes.length} calls: ${n(Math.round(mid))} bytes (~${n(estimateTokens(mid))} estimated tokens).`,
           `Largest single result: ${n(Math.max(...sizes))} bytes.`,
@@ -362,6 +378,7 @@ function configuredAbsent(slice: LedgerSlice): Finding[] {
     out.push({
       id: 'configured-absent',
       title: `${server} has failed every connection attempt since ${first}`,
+      servers: [key],
       evidence: [
         `${failures.length} failed connections across ${sessions} sessions on ${days.size} days. Last error class: ${failures.at(-1)?.err ?? 'unknown'}.`,
         `Its tools did not exist in those sessions. Last attempt: ${failures.at(-1)?.ts.slice(0, 10) ?? 'unknown'}.`,
@@ -411,6 +428,7 @@ function twiceOver(slice: LedgerSlice): Finding[] {
   return [...pairs].map((pair) => ({
     id: 'twice-over' as const,
     title: `${pair} expose tools that do the same thing`,
+    servers: pair.split(' and ').map(serverKey),
     evidence: [
       ...pair.split(' and ').map((s) => `${s}: ${callsByServer.get(serverKey(s)) ?? 0} calls recorded.`),
       'Matched on name and schema only. A near-copy under an unrelated name would not be caught.',
@@ -440,6 +458,7 @@ function lowReach(slice: LedgerSlice): Finding[] {
     out.push({
       id: 'low-reach',
       title: `${probe.server} offers ${probe.tool_count} tools and you use ${reached.size}`,
+      servers: [serverKey(probe.server)],
       evidence: [
         `Reached across ${sessions} sessions: ${[...reached].join(', ')}.`,
         `Defined: ${n(probe.defs_bytes)} bytes (~${n(estimateTokens(probe.defs_bytes))} estimated tokens) for all ${probe.tool_count}.`,
@@ -466,10 +485,7 @@ export function findings(slice: LedgerSlice): Finding[] {
   const mcpOnly: LedgerSlice = { ...slice, calls: slice.calls.filter((c) => !c.builtin) }
   // Counted before built-ins are filtered out, because a session spent entirely in
   // Read and Bash is still a session in which no MCP server was reached.
-  const observed: Observation = {
-    sessions: new Set(slice.calls.map((c) => c.session)).size,
-    calls: slice.calls.length,
-  }
+  const observed = observe(slice)
   return [
     ...paidForNeverUsed(mcpOnly, observed),
     ...largerThanAdvertised(mcpOnly),
