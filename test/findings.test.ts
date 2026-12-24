@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { estimateTokens, findings } from '../src/findings'
 import type { CallEvent, ConnEvent, LedgerSlice, ProbeEvent } from '../src/findings'
+import type { LoadEvent } from '../src/types'
 
 const probe = (server: string, tools: { name: string; desc?: string; hash?: string }[], defs = 5000): ProbeEvent => ({
   v: 1, t: 'probe', ts: '2026-09-01T10:00:00.000Z', session: 's1', project: 'p', source: 'probe',
@@ -22,7 +23,12 @@ const conn = (server: string, ok: boolean, ts: string, session: string): ConnEve
   server, transport: 'stdio', ok, err: ok ? null : 'CONNECTION_CLOSED',
 })
 
-const slice = (over: Partial<LedgerSlice>): LedgerSlice => ({ calls: [], probes: [], conns: [], ...over })
+const load = (server: string, over: Partial<LoadEvent> = {}): LoadEvent => ({
+  v: 1, t: 'load', ts: '2026-09-01T10:00:02.000Z', session: 's1', project: 'p', source: 'transcript',
+  server, upfront_tools: 0, upfront_bytes: 0, deferred_tools: 0, fetched: [], called: [], ...over,
+})
+
+const slice = (over: Partial<LedgerSlice>): LedgerSlice => ({ calls: [], probes: [], conns: [], loads: [], ...over })
 
 describe('estimateTokens', () => {
   it('derives a token estimate from bytes', () => {
@@ -51,6 +57,35 @@ describe('paid for, never used', () => {
   it('fires for a probed server with no calls, once enough has been watched', () => {
     const f = findings(slice({ probes: [probe('idle', [{ name: 'a' }])], calls: watched() }))
     expect(f.map((x) => x.id)).toContain('paid-for-never-used')
+  })
+
+  const paid = (over: Partial<LedgerSlice>) =>
+    findings(slice({ calls: watched(), ...over })).find((x) => x.id === 'paid-for-never-used')
+
+  it('does not charge a server whose tools were all deferred', () => {
+    expect(paid({ probes: [probe('idle', [{ name: 'a' }])], loads: [load('idle', { deferred_tools: 1 })] })).toBeUndefined()
+  })
+
+  it('charges what was sent, not what is defined', () => {
+    const f = paid({
+      probes: [probe('idle', [{ name: 'a' }, { name: 'b' }], 5000)],
+      loads: [load('idle', { upfront_tools: 1, upfront_bytes: 1200, deferred_tools: 1 })],
+    })
+    expect(f?.evidence.join(' ')).toContain('1,200 bytes')
+    expect(f?.evidence.join(' ')).not.toContain('5,000')
+    expect(f?.derivedFrom).toContain('transcript')
+  })
+
+  it('finds an idle server the prober cannot reach', () => {
+    expect(paid({ loads: [load('claude_ai_Gmail', { upfront_tools: 2, upfront_bytes: 900 })] })?.title).toContain('1 server')
+  })
+
+  it('counts a call that only the transcript saw', () => {
+    expect(paid({ loads: [load('minos', { upfront_tools: 1, upfront_bytes: 770, called: ['ledger'] })] })).toBeUndefined()
+  })
+
+  it('says so when nobody recorded whether the definitions were loaded', () => {
+    expect(paid({ probes: [probe('idle', [{ name: 'a' }])] })?.evidence.join(' ')).toContain('not recorded')
   })
 
   it('stays silent on a ledger that has watched nothing', () => {

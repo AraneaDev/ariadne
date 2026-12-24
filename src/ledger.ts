@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { dayFile, paths, safeSegment } from './paths'
-import type { CallEvent, ConnEvent, ProbeEvent } from './types'
+import type { CallEvent, ConnEvent, LoadEvent, ProbeEvent } from './types'
 
 /**
  * Append one JSON line, or give up silently.
@@ -115,4 +115,53 @@ export function readConns(): ConnEvent[] {
  */
 export function readProbes(): ProbeEvent[] {
   return readAll<ProbeEvent>(paths().probes)
+}
+
+/**
+ * Where one session's loads are kept.
+ * @param sessionId The session.
+ * @returns The absolute file path.
+ */
+function loadFile(sessionId: string): string {
+  return join(paths().loads, `${safeSegment(sessionId, 'session')}.jsonl`)
+}
+
+/**
+ * Store what one transcript said about loaded definitions, replacing any earlier read.
+ *
+ * The first line keeps the transcript's size, so an unchanged one is never read twice.
+ * @param sessionId The session.
+ * @param transcriptBytes How large the transcript was when it was read.
+ * @param events One event per server.
+ */
+export function writeLoads(sessionId: string, transcriptBytes: number, events: LoadEvent[]): void {
+  try {
+    mkdirSync(paths().loads, { recursive: true })
+    const lines = [{ v: 1, t: 'scan', bytes: transcriptBytes }, ...events]
+    writeFileSync(loadFile(sessionId), lines.map((e) => `${JSON.stringify(e)}\n`).join(''))
+  } catch {
+    // The transcript is still there, so the next report reads it again.
+  }
+}
+
+/**
+ * How large a session's transcript was when its loads were last read.
+ * @param sessionId The session.
+ * @returns The size in bytes, or null when it was never read.
+ */
+export function loadedTranscriptSize(sessionId: string): number | null {
+  try {
+    const first = JSON.parse(readFileSync(loadFile(sessionId), 'utf8').split('\n', 1)[0] ?? '') as { bytes?: unknown }
+    return typeof first.bytes === 'number' ? first.bytes : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Read every recorded load.
+ * @returns One event per server per session.
+ */
+export function readLoads(): LoadEvent[] {
+  return readAll<LoadEvent | { t: 'scan' }>(paths().loads).filter((e): e is LoadEvent => e.t === 'load')
 }

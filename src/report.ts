@@ -1,6 +1,6 @@
-import { readCalls, readConns, readProbes } from './ledger'
-import { estimateTokens, findings, percentile, serverKey, type LedgerSlice } from './findings'
-import type { CallEvent, ProbeEvent } from './types'
+import { readCalls, readConns, readLoads, readProbes } from './ledger'
+import { estimateTokens, findings, latestLoads, percentile, serverKey, type LedgerSlice } from './findings'
+import type { CallEvent, LoadEvent, ProbeEvent } from './types'
 
 /**
  * Format a number with thousands separators.
@@ -26,31 +26,50 @@ export function sliceFor(opts: { session?: string; project?: string } = {}): Led
     calls: readCalls().filter(keep),
     probes: readProbes().filter(keep),
     conns: readConns().filter(keep),
+    loads: readLoads().filter(keep),
   }
+}
+
+/**
+ * What one server's definitions did in the context window.
+ * @param load The latest load for the server, if any.
+ * @returns The rendered value, `unknown` when no transcript recorded it.
+ */
+function loadedText(load: LoadEvent | undefined): string {
+  if (!load) return 'unknown'
+  const parts = [load.upfront_tools === 0
+    ? '0 bytes up front'
+    : `${n(load.upfront_bytes)} bytes (~${n(estimateTokens(load.upfront_bytes))} estimated tokens) up front, ${load.upfront_tools} ${load.upfront_tools === 1 ? 'tool' : 'tools'}`]
+  if (load.deferred_tools > 0) parts.push(`${load.deferred_tools} deferred`)
+  if (load.fetched.length > 0) parts.push(`${load.fetched.length} fetched on demand`)
+  return parts.join(', ')
 }
 
 /**
  * One row of the per-server table.
  * @param probe The latest probe for the server, if any.
+ * @param load The latest load for the server, if any.
+ * @param seen Tools the transcripts show as called, which may include some no hook saw.
  * @param server The server's display name.
  * @param calls Every call to that server.
  * @param totalOut Bytes returned by every MCP call in the slice, for the share row.
  * @returns The rendered line.
  */
-function serverRow(probe: ProbeEvent | undefined, server: string, calls: CallEvent[], totalOut: number): string {
-  const reached = new Set(calls.map((c) => c.tool)).size
+function serverRow(probe: ProbeEvent | undefined, load: LoadEvent | undefined, seen: string[], server: string, calls: CallEvent[], totalOut: number): string {
+  const reached = new Set([...calls.map((c) => c.tool), ...seen]).size
   const out = calls.reduce((sum, c) => sum + c.out_bytes, 0)
   const latencies = calls.map((c) => c.ms).filter((m): m is number => m !== null).sort((a, b) => a - b)
   const p50 = latencies.length >= 5 ? `${percentile(latencies, 0.5)}ms` : '-'
   const p95 = latencies.length >= 5 ? `${percentile(latencies, 0.95)}ms` : '-'
 
-  const standing = probe === undefined
+  const defined = probe === undefined
     ? 'not probed'
     : probe.ok
       ? `${n(probe.defs_bytes)} bytes (~${n(estimateTokens(probe.defs_bytes))} estimated tokens)`
       : `unmeasured (${probe.reason ?? 'unknown'})`
 
-  const reach = probe?.ok ? `${reached}/${probe.tool_count}` : `${reached}/?`
+  const offered = probe?.ok ? probe.tool_count : load ? load.upfront_tools + load.deferred_tools : '?'
+  const reach = `${reached}/${offered}`
 
   const biggest = calls.reduce<CallEvent | null>((best, c) => (best === null || c.out_bytes > best.out_bytes ? c : best), null)
   const largest = biggest ? `${n(biggest.out_bytes)} bytes, from ${biggest.tool}` : '-'
@@ -58,7 +77,8 @@ function serverRow(probe: ProbeEvent | undefined, server: string, calls: CallEve
 
   return [
     `  ${server}`,
-    `    standing cost   ${standing}`,
+    `    defined         ${defined}`,
+    `    loaded          ${loadedText(load)}`,
     `    reach           ${reach} tools`,
     `    calls           ${n(calls.length)}`,
     `    returned        ${n(out)} bytes (~${n(estimateTokens(out))} estimated tokens)`,
@@ -83,7 +103,7 @@ function serverRow(probe: ProbeEvent | undefined, server: string, calls: CallEve
  * @returns The printable report.
  */
 export function renderReport(slice: LedgerSlice): string {
-  if (slice.calls.length === 0 && slice.probes.length === 0 && slice.conns.length === 0) {
+  if (slice.calls.length === 0 && slice.probes.length === 0 && slice.conns.length === 0 && slice.loads.length === 0) {
     return 'ariadne: No measurements yet. Run `ariadne backfill` to import connection history, or start a session to record calls.\n'
   }
 
@@ -103,19 +123,24 @@ export function renderReport(slice: LedgerSlice): string {
     const key = serverKey(p.server)
     if (!displayName.has(key)) displayName.set(key, p.server)
   }
+  const loads = latestLoads(slice.loads)
+  for (const [key, l] of loads) {
+    if (!displayName.has(key)) displayName.set(key, l.server)
+  }
   for (const c of mcpCalls) {
     const key = serverKey(c.server as string)
     if (!displayName.has(key)) displayName.set(key, c.server as string)
   }
 
-  const servers = new Set<string>([...latest.keys(), ...mcpCalls.map((c) => serverKey(c.server as string))])
+  const servers = new Set<string>([...latest.keys(), ...loads.keys(), ...mcpCalls.map((c) => serverKey(c.server as string))])
   const totalOut = mcpCalls.reduce((sum, c) => sum + c.out_bytes, 0)
 
   const lines: string[] = ['ariadne', '']
   for (const key of [...servers].sort((a, b) => (displayName.get(a) ?? a).localeCompare(displayName.get(b) ?? b))) {
     const server = displayName.get(key) ?? key
     const calls = mcpCalls.filter((c) => serverKey(c.server as string) === key)
-    lines.push(serverRow(latest.get(key), server, calls, totalOut), '')
+    const seen = slice.loads.filter((l) => serverKey(l.server) === key).flatMap((l) => l.called)
+    lines.push(serverRow(latest.get(key), loads.get(key), seen, server, calls, totalOut), '')
   }
 
   const builtins = slice.calls.filter((c) => c.builtin)

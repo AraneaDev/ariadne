@@ -10,7 +10,7 @@
 
 [![Release](https://img.shields.io/github/v/release/AraneaDev/ariadne?label=release)](https://github.com/AraneaDev/ariadne/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/ariadne/ci.yml?label=CI)](https://github.com/AraneaDev/ariadne/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-179%20passing-2b8a3e)](test/)
+[![Tests](https://img.shields.io/badge/tests-193%20passing-2b8a3e)](test/)
 [![License](https://img.shields.io/github/license/AraneaDev/ariadne?label=license&color=yellow)](./LICENSE)
 [![Language](https://img.shields.io/github/languages/top/AraneaDev/ariadne)](https://github.com/AraneaDev/ariadne)
 [![Last commit](https://img.shields.io/github/last-commit/AraneaDev/ariadne?label=last%20commit)](https://github.com/AraneaDev/ariadne/commits/main)
@@ -22,11 +22,12 @@
 
 </div>
 
-Ariadne compares the size of MCP tool definitions with the calls Claude Code actually made. For example, a session can carry definitions for 33 tools and call just two.
+Ariadne compares the size of MCP tool definitions with the calls Claude Code actually made. It also shows which definitions were sent with every request and which Claude Code held back until they were needed.
 
 ```text
 knossos
-  standing cost   49,207 bytes (~13,669 estimated tokens)
+  defined         49,207 bytes (~13,669 estimated tokens)
+  loaded          0 bytes up front, 33 deferred, 2 fetched on demand
   reach           2/33 tools
   calls           14
 ```
@@ -50,7 +51,7 @@ Ariadne 1.x keeps the existing session reports and measurement units. Definition
 
 ## Read a session
 
-Ariadne normally runs silently. The one exception is the first session after install, when it reports that the hook binary is building. From the next session, use an MCP tool and run `/ariadne:ariadne`. Compare reach and standing cost across servers before changing your configuration.
+Ariadne normally runs silently. The one exception is the first session after install, when it reports that the hook binary is building. From the next session, use an MCP tool and run `/ariadne:ariadne`. Compare reach and loaded definitions across servers before changing your configuration.
 
 ## Limits
 

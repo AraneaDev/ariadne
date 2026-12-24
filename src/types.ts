@@ -1,5 +1,5 @@
-/** Which of the three sources produced a record. Provenance travels with the event. */
-export type Source = 'hook' | 'probe' | 'cc-log'
+/** Which source produced a record. Provenance travels with the event. */
+export type Source = 'hook' | 'probe' | 'cc-log' | 'transcript'
 
 /** How a server is reached. Anything unrecognised is `other`. */
 export type Transport = 'stdio' | 'http' | 'sse' | 'other'
@@ -95,8 +95,23 @@ export interface ConnEvent extends BaseEvent {
   status?: RosterStatus
 }
 
+/** What one server's tool definitions did in one session's context window. */
+export interface LoadEvent extends BaseEvent {
+  t: 'load'
+  server: string
+  /** Tools whose full definition was sent with every request. */
+  upfront_tools: number
+  upfront_bytes: number
+  /** Tools sent by name only, until something fetched them. */
+  deferred_tools: number
+  /** Names of the deferred tools that ToolSearch fetched. Never the query. */
+  fetched: string[]
+  /** Names of the tools called. The hooks do not see every tool a plugin registers. */
+  called: string[]
+}
+
 /** Anything the ledger holds. */
-export type AriadneEvent = CallEvent | ProbeEvent | ConnEvent
+export type AriadneEvent = CallEvent | ProbeEvent | ConnEvent | LoadEvent
 
 /** The subset of a Claude Code hook payload Ariadne reads. All fields optional by design. */
 export interface HookPayload {

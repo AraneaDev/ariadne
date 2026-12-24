@@ -1,4 +1,4 @@
-import type { CallEvent, ConnEvent, ProbeEvent, Source } from './types'
+import type { CallEvent, ConnEvent, LoadEvent, ProbeEvent, Source } from './types'
 
 export type { CallEvent, ConnEvent, ProbeEvent } from './types'
 
@@ -7,6 +7,7 @@ export interface LedgerSlice {
   calls: CallEvent[]
   probes: ProbeEvent[]
   conns: ConnEvent[]
+  loads: LoadEvent[]
 }
 
 /** The findings this version can produce. */
@@ -133,6 +134,21 @@ function latestProbes(probes: ProbeEvent[]): Map<string, ProbeEvent> {
 }
 
 /**
+ * The most recent load for each server, keyed on `serverKey` like every other join.
+ * @param loads Every load in the slice.
+ * @returns One load per server.
+ */
+export function latestLoads(loads: LoadEvent[]): Map<string, LoadEvent> {
+  const out = new Map<string, LoadEvent>()
+  for (const l of loads) {
+    const key = serverKey(l.server)
+    const prev = out.get(key)
+    if (!prev || l.ts > prev.ts) out.set(key, l)
+  }
+  return out
+}
+
+/**
  * Strip a tool name down to what it does, for cross-server comparison.
  *
  * `docker_list_containers` and `list_containers` are the same job under two names,
@@ -185,8 +201,10 @@ export function serverKey(name: string): string {
 /**
  * A server was probed and never called.
  *
- * The first finding people install for. It names what the server costs per request
- * whether or not you reach for it.
+ * The first finding people install for. It names what the server sends with every
+ * request whether or not you reach for it. A server whose tools were all deferred
+ * sent only their names, so it is not charged. Where no transcript says what was
+ * loaded, the defined size is given and called just that.
  * @param slice The ledger slice.
  * @param observed How much traffic the ledger has actually watched.
  * @returns At most one finding.
@@ -197,23 +215,46 @@ function paidForNeverUsed(slice: LedgerSlice, observed: Observation): Finding[] 
   // server it has just measured as unused.
   if (observed.sessions < MIN_OBSERVED_SESSIONS || observed.calls < MIN_OBSERVED_CALLS) return []
 
-  const called = new Set(slice.calls.filter((c) => c.server !== null).map((c) => serverKey(c.server as string)))
-  const idle = [...latestProbes(slice.probes).values()]
-    .filter((p) => p.ok && p.tool_count > 0 && !called.has(serverKey(p.server)))
+  const called = new Set([
+    ...slice.calls.filter((c) => c.server !== null).map((c) => serverKey(c.server as string)),
+    ...slice.loads.filter((l) => l.called.length > 0).map((l) => serverKey(l.server)),
+  ])
+  const probes = latestProbes(slice.probes)
+  const loads = latestLoads(slice.loads)
+  const size = (bytes: number): string => `${n(bytes)} bytes (~${n(estimateTokens(bytes))} estimated tokens)`
+
+  const idle: { evidence: string; sent: number }[] = []
+  for (const key of [...new Set([...probes.keys(), ...loads.keys()])].filter((k) => !called.has(k))) {
+    const p = probes.get(key)
+    const l = loads.get(key)
+    const server = p?.server ?? l?.server ?? key
+    if (l) {
+      if (l.upfront_tools === 0) continue
+      idle.push({
+        sent: l.upfront_bytes,
+        evidence: `${server}: ${l.upfront_tools} of ${l.upfront_tools + l.deferred_tools} tools up front, ${size(l.upfront_bytes)} sent with every request`,
+      })
+    } else if (p?.ok && p.tool_count > 0) {
+      idle.push({
+        sent: 0,
+        evidence: `${server}: ${p.tool_count} tools, ${size(p.defs_bytes)} defined. How much of it was loaded was not recorded.`,
+      })
+    }
+  }
   if (idle.length === 0) return []
 
-  const total = idle.reduce((sum, p) => sum + p.defs_bytes, 0)
+  const total = idle.reduce((sum, i) => sum + i.sent, 0)
   return [{
     id: 'paid-for-never-used',
     title: idle.length === 1
       ? `1 server was connected and never called`
       : `${idle.length} servers were connected and never called`,
     evidence: [
-      ...idle.map((p) => `${p.server}: ${p.tool_count} tools, ${n(p.defs_bytes)} bytes (~${n(estimateTokens(p.defs_bytes))} estimated tokens) injected per request`),
-      `Together they cost ${n(total)} bytes (~${n(estimateTokens(total))} estimated tokens) on every turn, whether or not you reach for them.`,
+      ...idle.map((i) => i.evidence),
+      ...(total > 0 ? [`Measured together: ${size(total)} on every request, whether or not you reach for them.`] : []),
       `Observed across ${n(observed.sessions)} sessions and ${n(observed.calls)} tool calls.`,
     ],
-    derivedFrom: ['probe', 'hook'],
+    derivedFrom: total > 0 ? ['transcript', 'probe', 'hook'] : ['probe', 'hook'],
   }]
 }
 
@@ -391,14 +432,17 @@ function lowReach(slice: LedgerSlice): Finding[] {
     if (calls.length === 0) continue
     const sessions = new Set(calls.map((c) => c.session)).size
     if (sessions < MIN_REACH_SESSIONS) continue
-    const reached = new Set(calls.map((c) => c.tool))
+    const reached = new Set([
+      ...calls.map((c) => c.tool),
+      ...slice.loads.filter((l) => serverKey(l.server) === serverKey(probe.server)).flatMap((l) => l.called),
+    ])
     if (reached.size > LOW_REACH_TOOLS) continue
     out.push({
       id: 'low-reach',
       title: `${probe.server} offers ${probe.tool_count} tools and you use ${reached.size}`,
       evidence: [
         `Reached across ${sessions} sessions: ${[...reached].join(', ')}.`,
-        `Standing cost: ${n(probe.defs_bytes)} bytes (~${n(estimateTokens(probe.defs_bytes))} estimated tokens) per request for all ${probe.tool_count}.`,
+        `Defined: ${n(probe.defs_bytes)} bytes (~${n(estimateTokens(probe.defs_bytes))} estimated tokens) for all ${probe.tool_count}.`,
       ],
       derivedFrom: ['probe', 'hook'],
     })

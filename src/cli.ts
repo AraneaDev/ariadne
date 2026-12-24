@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 import { backfill } from './backfill'
+import { readCalls, readProbes } from './ledger'
+import { importLoads } from './loads'
 import { runProbes } from './probe/run'
 import { renderReport, sliceFor } from './report'
 import { paths } from './paths'
@@ -8,7 +10,7 @@ import { rmSync } from 'node:fs'
 const USAGE = `ariadne: measures what your installed MCP servers cost you
 
   ariadne report [--session <id>] [--project <slug>]   what it found
-  ariadne probe                                        measure standing cost now
+  ariadne probe                                        measure what each server defines
   ariadne backfill                                     import Claude Code's connection history
   ariadne purge                                        delete the ledger
 `
@@ -36,8 +38,10 @@ const [command = 'report', ...rest] = process.argv.slice(2)
 
 switch (command) {
   case 'report': {
+    const session = flag(rest, '--session')
+    importLoads(session === undefined ? [...readCalls(), ...readProbes()].map((e) => e.session) : [session])
     process.stdout.write(renderReport(sliceFor({
-      session: flag(rest, '--session'),
+      session,
       project: flag(rest, '--project'),
     })))
     break

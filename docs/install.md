@@ -21,7 +21,7 @@ cd ~/.claude/plugins/cache/aranea/ariadne/<version>
 bun src/cli.ts backfill
 ```
 
-A backfill and a probe are enough for standing cost and connection history to
+A backfill and a probe are enough for definition sizes and connection history to
 show up in the report immediately. Reach, latency and result sizes are
 different: they come from the hooks, and the hooks only have something to say
 once you have run real sessions with real tool calls in them. A report run
@@ -40,6 +40,6 @@ From a shell, in that same folder:
 ```bash
 bun src/cli.ts report               # everything
 bun src/cli.ts report --project x   # one project
-bun src/cli.ts probe                # measure standing cost right now
+bun src/cli.ts probe                # measure what each server defines
 bun src/cli.ts purge                # delete the ledger
 ```
