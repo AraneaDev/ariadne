@@ -10,7 +10,7 @@
 
 [![Release](https://img.shields.io/github/v/release/AraneaDev/ariadne?label=release)](https://github.com/AraneaDev/ariadne/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/ariadne/ci.yml?label=CI)](https://github.com/AraneaDev/ariadne/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-201%20passing-2b8a3e)](test/)
+[![Tests](https://img.shields.io/badge/tests-227%20passing-2b8a3e)](test/)
 [![License](https://img.shields.io/github/license/AraneaDev/ariadne?label=license&color=yellow)](./LICENSE)
 [![Language](https://img.shields.io/github/languages/top/AraneaDev/ariadne)](https://github.com/AraneaDev/ariadne)
 [![Last commit](https://img.shields.io/github/last-commit/AraneaDev/ariadne?label=last%20commit)](https://github.com/AraneaDev/ariadne/commits/main)
@@ -23,6 +23,8 @@
 </div>
 
 Ariadne compares the size of MCP tool definitions with the calls Claude Code actually made. It also shows which definitions were sent with every request and which Claude Code held back until they were needed.
+
+![Opening the pane, a server's detail and the overview, with made-up servers](docs/media/demo.gif)
 
 ```text
 knossos
@@ -51,12 +53,12 @@ Ariadne 1.x keeps the existing session reports and measurement units. Definition
 
 ## Read a session
 
-Ariadne normally runs silently. The one exception is the first session after install, when it reports that the hook binary is building. From the next session, use an MCP tool and run `/ariadne:ariadne`. Compare reach and loaded definitions across servers before changing your configuration.
+Ariadne normally runs silently. The one exception is the first session after install, when it reports that the hook binary is building. From the next session, use an MCP tool and run `/ariadne` for a live pane or `/ariadne:ariadne` for a printed report. You can also ask Claude which servers to drop. Compare reach and loaded definitions across servers before changing your configuration.
 
 ## Limits
 
 Token counts are estimates. Ariadne records sizes, never the arguments or returned content. It leaves server configuration alone.
 
-[How measurements work](docs/measurement.md) · [Recorded data](docs/privacy.md)
+[The pane](docs/pane.md) · [How measurements work](docs/measurement.md) · [Recorded data](docs/privacy.md)
 
 [License](LICENSE) · [Changelog](CHANGELOG.md)

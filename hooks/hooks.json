@@ -12,5 +12,6 @@
     "PostToolUseFailure": [
       { "matcher": ".*", "hooks": [ { "type": "command", "command": "f=\"$CLAUDE_PLUGIN_ROOT/hooks/scripts/ariadne-hook.sh\"; [ -f \"$f\" ] && exec sh \"$f\"; cat >/dev/null 2>&1; exit 0", "timeout": 2 } ] }
     ]
-  }
+  },
+  "modules": ["./register.tsx"]
 }
