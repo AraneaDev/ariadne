@@ -22,11 +22,16 @@ const ROSTER_TIMEOUT_MS = 30_000
 
 /**
  * Ask Claude Code what is configured.
+ *
+ * Asked from the project directory, because the answer depends on it: which
+ * servers apply, which are disabled, and whether the folder is trusted at all.
+ * From an untrusted folder Claude Code checks no stdio server.
+ * @param cwd The project directory.
  * @returns The raw stdout, or an empty string when the CLI is not reachable.
  */
-async function rosterOutput(): Promise<string> {
+async function rosterOutput(cwd: string): Promise<string> {
   try {
-    const proc = Bun.spawn(['claude', 'mcp', 'list'], { stdout: 'pipe', stderr: 'ignore' })
+    const proc = Bun.spawn(['claude', 'mcp', 'list'], { cwd, stdout: 'pipe', stderr: 'ignore' })
     const text = await Promise.race([
       new Response(proc.stdout).text(),
       Bun.sleep(ROSTER_TIMEOUT_MS).then(() => ''),
@@ -49,7 +54,7 @@ async function rosterOutput(): Promise<string> {
  * @param sessionId The session this measurement belongs to.
  */
 export async function runProbes(cwd: string, sessionId: string): Promise<void> {
-  const roster = parseRoster(await rosterOutput())
+  const roster = parseRoster(await rosterOutput(cwd))
   if (roster.length === 0) return
 
   const project = projectSlug(cwd)
@@ -61,9 +66,13 @@ export async function runProbes(cwd: string, sessionId: string): Promise<void> {
     const conn: ConnEvent = {
       ...base, t: 'conn', source: 'probe',
       server: entry.server, transport: entry.transport,
-      ok: entry.connected, err: entry.err,
+      ok: entry.connected, err: entry.err, status: entry.status,
     }
     appendConn(conn)
+
+    // A disabled server costs this project nothing, and one that was not approved
+    // is not ours to start.
+    if (entry.status === 'disabled' || entry.status === 'not-checked') continue
 
     const shared = { ...base, t: 'probe' as const, source: 'probe' as const, server: entry.server, transport: entry.transport }
 
@@ -79,7 +88,7 @@ export async function runProbes(cwd: string, sessionId: string): Promise<void> {
       continue
     }
 
-    const r = await probeStdio(spec)
+    const r = await probeStdio(spec, { cwd })
     probes.push({
       ...shared,
       ok: r.ok, connect_ms: r.connect_ms, tool_count: r.tool_count,

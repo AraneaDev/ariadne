@@ -16,6 +16,11 @@ it can print a real report on its first run rather than asking you to wait a
 week. That source is undocumented and may move, so it only ever enriches. If it
 disappears, the history goes and every other number stands.
 
+A server counts as failing only when Claude Code tried to connect and could not.
+Disabled servers, servers waiting for approval and servers that need you to sign
+in are recorded under their own status. If a call or a probe got through in the
+same session, that outweighs a failed status.
+
 ## Limits
 
 Token counts are estimates. Bytes are exact, and the byte figure is printed

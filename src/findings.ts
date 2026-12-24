@@ -249,6 +249,21 @@ function largerThanAdvertised(slice: LedgerSlice): Finding[] {
 }
 
 /**
+ * Whether a record shows that a connection was tried and failed.
+ *
+ * A roster record from before 1.0.1 kept no status, and filed "disabled", "needs
+ * authentication" and "not checked" under the same bare `error` as a failure. Only
+ * an error code tells those apart, so a bare one is not counted.
+ * @param c The connection record.
+ * @returns True for a real failure.
+ */
+function isFailure(c: ConnEvent): boolean {
+  if (c.ok) return false
+  if (c.source !== 'probe') return true
+  return c.status === undefined ? c.err !== 'error' : c.status === 'failed'
+}
+
+/**
  * A server has been failing to connect, session after session.
  * @param slice The ledger slice.
  * @returns One finding per absent server.
@@ -262,6 +277,23 @@ function configuredAbsent(slice: LedgerSlice): Finding[] {
   // Prefer the roster's own spelling for display; fall back to whatever the logs used.
   const displayName = new Map<string, string>()
   for (const p of latestProbes(slice.probes).values()) displayName.set(serverKey(p.server), p.server)
+
+  // Direct evidence beats a status line. A call that was answered proves the
+  // connection, and a probe that got through proves the roster wrong.
+  const visit = (session: string, server: string): string => `${session}\n${serverKey(server)}`
+  const called = new Set(slice.calls.filter((c) => c.ok && c.server !== null).map((c) => visit(c.session, c.server as string)))
+  const probed = new Set(slice.probes.filter((p) => p.ok).map((p) => visit(p.session, p.server)))
+  const overruled = (c: ConnEvent): boolean =>
+    called.has(visit(c.session, c.server)) || (c.source === 'probe' && probed.has(visit(c.session, c.server)))
+
+  const lastReached = new Map<string, string>()
+  const reached = (server: string, ts: string): void => {
+    const key = serverKey(server)
+    if (ts > (lastReached.get(key) ?? '')) lastReached.set(key, ts)
+  }
+  for (const c of slice.conns) if (c.ok) reached(c.server, c.ts)
+  for (const p of slice.probes) if (p.ok) reached(p.server, p.ts)
+  for (const c of slice.calls) if (c.ok && c.server !== null) reached(c.server, c.ts)
 
   const byServer = new Map<string, ConnEvent[]>()
   for (const c of slice.conns) {
@@ -277,8 +309,7 @@ function configuredAbsent(slice: LedgerSlice): Finding[] {
     if (!gate(key)) continue
     const server = displayName.get(key) ?? key
     const sorted = [...events].sort((a, b) => (a.ts < b.ts ? -1 : 1))
-    const lastOk = sorted.filter((e) => e.ok).at(-1)
-    const failures = sorted.filter((e) => !e.ok && (!lastOk || e.ts > lastOk.ts))
+    const failures = sorted.filter((e) => isFailure(e) && !overruled(e) && e.ts > (lastReached.get(key) ?? ''))
     if (failures.length === 0) continue
 
     const sessions = new Set(failures.map((f) => f.session)).size
@@ -289,10 +320,10 @@ function configuredAbsent(slice: LedgerSlice): Finding[] {
     const sources = [...new Set(failures.map((f) => f.source))]
     out.push({
       id: 'configured-absent',
-      title: `${server} has failed to connect in every session since ${first}`,
+      title: `${server} has failed every connection attempt since ${first}`,
       evidence: [
         `${failures.length} failed connections across ${sessions} sessions on ${days.size} days. Last error class: ${failures.at(-1)?.err ?? 'unknown'}.`,
-        `Its tools have not existed for any of them.`,
+        `Its tools did not exist in those sessions. Last attempt: ${failures.at(-1)?.ts.slice(0, 10) ?? 'unknown'}.`,
       ],
       derivedFrom: sources,
     })

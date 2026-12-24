@@ -50,26 +50,26 @@ describe('probeStdio', () => {
   })
 
   it('gives up on a server that never answers', async () => {
-    const r = await probeStdio(spec('hang'), 300)
+    const r = await probeStdio(spec('hang'), { timeoutMs: 300 })
     expect(r.ok).toBe(false)
     expect(r.reason).toBe('timeout')
     expect(r.tools).toEqual([])
   })
 
   it('reports a handshake failure for a server that talks nonsense', async () => {
-    const r = await probeStdio(spec('garbage'), 500)
+    const r = await probeStdio(spec('garbage'), { timeoutMs: 500 })
     expect(r.ok).toBe(false)
     expect(['handshake-failed', 'timeout'] as Array<typeof r.reason>).toContain(r.reason)
   })
 
   it('reports a handshake failure for a server that dies', async () => {
-    const r = await probeStdio(spec('crash'), 500)
+    const r = await probeStdio(spec('crash'), { timeoutMs: 500 })
     expect(r.ok).toBe(false)
     expect(r.reason).toBe('handshake-failed')
   })
 
   it('never leaves the child running', async () => {
-    const r = await probeStdio(spec('hang'), 200)
+    const r = await probeStdio(spec('hang'), { timeoutMs: 200 })
     expect(r.ok).toBe(false)
   })
 })

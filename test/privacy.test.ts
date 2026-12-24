@@ -10,7 +10,7 @@ import { parseRoster } from '../src/probe/roster'
 import { probeStdio } from '../src/probe/stdio'
 import type { HookPayload } from '../src/types'
 
-const SECRET = 'ctx7sk-13a43143-43d8-4026-a16a-ce7a1bc7c027'
+const SECRET = 'ctx7sk-00000000-0000-4000-8000-000000000000'
 
 describe('splitToolName', () => {
   it('splits an MCP tool into server and tool', () => {
@@ -132,7 +132,7 @@ describe('callEventFrom', () => {
 })
 
 describe('privacy end to end: the ledger written to disk', () => {
-  const LEDGER_SECRET = 'ctx7sk-e2e-a1b2c3d4-9f8e-7d6c-5b4a-3c2d1e0f9a8b'
+  const LEDGER_SECRET = 'ctx7sk-00000000-0000-4000-8000-0000000000009a8b'
 
   beforeEach(() => {
     process.env.ARIADNE_HOME = mkdtempSync(join(tmpdir(), 'ariadne-'))
