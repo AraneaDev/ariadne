@@ -12,12 +12,14 @@ import { model } from '../hooks/fixtures'
 import { cells } from '../hooks/kit/cells'
 import { COLOURS } from '../hooks/kit/colours'
 import { paint } from '../hooks/kit/paint'
-import { detail, overview, type PaneRow } from '../hooks/layout'
+import { indent, stand } from '../hooks/kit/parts'
+import { detail, overview, type PaneRow, type PaneScreen } from '../hooks/layout'
 
 /** Where the images go. Name another folder to look at them first. */
 const OUT = process.argv[2] ?? join(import.meta.dir, '../docs/media')
 const COLUMNS = 74
-const LINES = 30
+/** The screenshots are as high as a pane beside a chat in a large window. */
+const LINES = 58
 const CELL = { width: 8.43, height: 19 }
 const PAD = 22
 
@@ -73,17 +75,21 @@ try {
     writeFileSync(from, source)
     run(['rsvg-convert', '--zoom', '2', '-o', to, from])
   }
-  const seen = (focused: string | null) => ({ width: COLUMNS, focused, isTerminal: true })
-  const all = overview(model, 'all', seen(null))
+  const seen = (focused: string | null) => ({ width: COLUMNS - 4, roomy: true, focused, isTerminal: true })
+  const drawn = (screen: PaneScreen): PaneRow[] => {
+    const { head, body, foot } = stand(screen, LINES)
+    return indent([...head, ...body, ...foot], 2)
+  }
+  const all = drawn(overview(model, 'all', seen(null)))
   for (const theme of ['dark', 'light'] as const) png(theme, svg(all, theme), join(OUT, `pane-${theme}.png`))
 
   const target = model.servers.find((s) => s.status === 'unused') ?? model.servers[0]
   if (!target) throw new Error('the made-up report has no servers')
   const prompt = (typed: string): PaneRow[] => [[{ text: '> ', tone: 'quiet' }, { text: `${typed}█` }]]
-  const marked = overview(model, 'all', seen(`drop:${target.key}`))
+  const marked = drawn(overview(model, 'all', seen(`drop:${target.key}`)))
   const frames: [PaneRow[], number][] = [
     [prompt(''), 0.6], [prompt('/ari'), 0.2], [prompt('/ariadne'), 0.7],
-    [all, 3], [marked, 0.8], [detail(model, target, seen(null)), 3.5], [detail(model, target, seen('back')), 0.7], [all, 1.5],
+    [all, 3], [marked, 0.8], [drawn(detail(model, target, seen(null))), 3.5], [drawn(detail(model, target, seen('back'))), 0.7], [all, 1.5],
   ]
   const list = frames.map(([rows, seconds], i) => {
     png(`f${i}`, svg(rows, 'dark'), join(work, `f${i}.png`))

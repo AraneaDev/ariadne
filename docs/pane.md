@@ -18,6 +18,9 @@ it are amber or red when something needs a look.
   so an unused server here costs very little.
 - **Not recorded.** No transcript says what was sent for these servers.
 
+The header and the keys stay in view while a long list scrolls between them, from
+Claude Code 2.1.337. In an older version the whole pane scrolls.
+
 Press a server's name for everything Ariadne knows about it. Press **This session**
 to leave out all other sessions.
 
@@ -26,7 +29,8 @@ call. It changes nothing: removing a server stays up to you.
 
 The colours follow your Claude Code theme. The dark and light themes get the
 AraneaDev colours in a terminal with true colour. Every other theme, including
-**Auto**, gets the colours of Claude Code itself, and so does the desktop app.
+**Auto**, gets the colours of Claude Code itself. So do the desktop app and tmux,
+where Claude Code draws in 256 colours.
 
 The pane is tested on Claude Code 2.1.309 and newer.
 

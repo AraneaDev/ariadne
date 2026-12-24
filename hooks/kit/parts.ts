@@ -47,6 +47,16 @@ const SHORTEST_CONTEXT = 6
 /** Below this there is no room for a chip and the signs beside it. */
 const NARROWEST_TABS = 8
 
+/** A pane this wide and high has room to spare for air around its text. */
+const ROOMY = { columns: 60, rows: 32 }
+
+/** How a part is set. Roomy is the look; the tight form is for a pane without the space. */
+export interface Setting {
+  roomy?: boolean
+}
+
+export const isRoomy = (columns: number, rows: number): boolean => columns >= ROOMY.columns && rows >= ROOMY.rows
+
 export const BLANK: Row = [{ text: ' ' }]
 
 /** How many cells a row takes. */
@@ -152,35 +162,36 @@ export interface Tile {
 }
 
 /** The figures a pane leads with. A remark that does not fit whole is left out. */
-export function tiles(items: readonly Tile[], width: number): Row[] {
+export function tiles(items: readonly Tile[], width: number, { roomy = false }: Setting = {}): Row[] {
   const across = Math.min(items.length, width >= WIDE_ENOUGH_FOR_FOUR ? 4 : 2)
+  const gap = roomy ? 2 : 1
+  const free = width - (across - 1) * gap
   const rows: Row[] = []
   for (let at = 0; at < items.length; at += across) {
     if (at > 0) rows.push(BLANK)
-    const labels: Row = []
-    const figures: Row = []
-    for (const [i, tile] of items.slice(at, at + across).entries()) {
-      const own = Math.floor((width - (across - 1)) / across) + (i < (width - (across - 1)) % across ? 1 : 0)
-      const room = Math.max(0, own - 2)
-      const edge: Row = [{ text: '▎', tone: STATE_TONES[tile.state], fill: 'panel' }, { text: ' ', fill: 'panel' }]
-      const figure = clean(tile.figure)
-      const remark = ` ${clean(tile.remark ?? '')}`
-      const size = Math.min(cells(figure), room)
-      const isRemarked = tile.remark !== undefined && cells(figure) + cells(remark) <= room
-      if (i > 0) {
-        labels.push({ text: ' ' })
-        figures.push({ text: ' ' })
-      }
-      labels.push(...edge, { text: fit(clean(tile.label).toUpperCase(), room), tone: 'quiet', fill: 'panel' })
-      figures.push(
-        ...edge,
-        { text: fit(figure, size), tone: 'text', bold: true, fill: 'panel' },
-        { text: fit(isRemarked ? remark : '', room - size), tone: 'quiet', fill: 'panel' },
-      )
+    const drawn = items.slice(at, at + across).map((tile, i) => tileLines(tile, Math.floor(free / across) + (i < free % across ? 1 : 0), roomy))
+    for (let line = 0; line < drawn[0]!.length; line++) {
+      rows.push(clip<never>(drawn.flatMap((own, i) => [...(i > 0 ? [{ text: ' '.repeat(gap) }] : []), ...own[line]!]), width))
     }
-    rows.push(clip<never>(labels, width), clip<never>(figures, width))
   }
   return rows
+}
+
+/** One tile, every line as wide as the tile. */
+function tileLines(tile: Tile, width: number, roomy: boolean): Row[] {
+  const edge: Row = [{ text: '▎', tone: STATE_TONES[tile.state], fill: 'panel' }, { text: roomy ? '  ' : ' ', fill: 'panel' }]
+  const room = Math.max(0, width - sizeOf(edge))
+  const line = (text: string, tone: Tone, bold = false): Row => [...edge, { text: fit(text, room), tone, fill: 'panel', ...(bold ? { bold } : {}) }]
+  const label = line(clean(tile.label).toUpperCase(), 'quiet')
+  const figure = clean(tile.figure)
+  const remark = clean(tile.remark ?? '')
+  if (roomy) {
+    const air = line('', 'quiet')
+    return [air, label, air, line(figure, 'text', true), line(remark, 'quiet'), air]
+  }
+  const size = Math.min(cells(figure), room)
+  const beside = remark !== '' && cells(figure) + 1 + cells(remark) <= room ? ` ${remark}` : ''
+  return [label, [...edge, { text: fit(figure, size), tone: 'text', bold: true, fill: 'panel' }, { text: fit(beside, room - size), tone: 'quiet', fill: 'panel' }]]
 }
 
 export interface PanelRow<P = never> {
@@ -188,35 +199,70 @@ export interface PanelRow<P = never> {
   selected?: boolean
 }
 
-/** The cells a panel's rows have for themselves, inside its edges. */
-export const roomIn = (width: number): number => Math.max(1, width - 3)
+/** The cells a panel's or table's rows have for themselves, inside its edges. */
+export const roomIn = (width: number, { roomy = false }: Setting = {}): number => Math.max(1, width - (roomy ? 6 : 3))
 
-/** A titled block. The selected row has an edge, its own fill and a bold first cell, so it shows without colour too. */
-export function panel<P>({ title, note, rows }: { title: string; note?: string; rows: readonly PanelRow<P>[] }, width: number): Row<P>[] {
-  const line = (content: Row<P>, fill: Tone, edge: Segment<P>): Row<P> => {
-    const inside = clip(content, roomIn(width))
-    const rest = Math.max(0, width - 2 - sizeOf(inside))
-    if (width < 3) return clip<P>([{ ...edge, fill }, { text: ' ', fill }], width)
-    return [{ ...edge, fill }, { text: ' ', fill }, ...inside.map((s) => ({ ...s, fill: s.fill ?? fill })), { text: ' '.repeat(rest), fill }]
-  }
-  const none: Segment<P> = { text: ' ' }
-  const heading: Row<P> = [
-    { text: title.toUpperCase(), tone: 'second', bold: true },
-    ...(note === undefined ? [] : [{ text: `  ${note}`, tone: 'quiet' } as Segment<P>]),
+/** One line of a block, its edge included and filled to the full width. */
+function lineIn<P>(row: PanelRow<P>, width: number, setting: Setting, ground?: Tone): Row<P> {
+  const fill = row.selected ? 'selected' : ground
+  const on = fill === undefined ? {} : { fill }
+  const edge: Row<P> = [
+    { ...(row.selected ? { text: '▎', tone: 'accent' as const } : { text: ' ' }), ...on },
+    { text: setting.roomy ? '  ' : ' ', ...on },
   ]
+  if (width <= sizeOf(edge)) return clip<P>(edge, width)
+  const inside = clip(row.selected ? lit(row.cells) : row.cells, roomIn(width, setting))
+  return [...edge, ...inside.map((s) => ({ ...on, ...s })), { text: ' '.repeat(Math.max(0, width - sizeOf(edge) - sizeOf(inside))), ...on }]
+}
+
+/**
+ * The cells of the selected row. Its first is bold, so it shows without colour too.
+ * A button gets the accent: Claude Code swaps the colours of the one with the focus,
+ * and that makes a chip of it instead of a white block.
+ */
+function lit<P>(row: Row<P>): Row<P> {
+  const pressed = row.findIndex((s) => s.press !== undefined)
+  const first = pressed >= 0 ? pressed : row.findIndex((s) => s.text.trim() !== '')
+  return row.map((s, i): Segment<P> => ({
+    ...s,
+    ...(s.tone === 'quiet' ? { tone: 'quietSelected' } : {}),
+    ...(s.press === undefined ? {} : { tone: 'accent' }),
+    ...(i === first ? { bold: true } : {}),
+  }))
+}
+
+const titled = <P>(title: string, note?: string): Row<P> => [
+  { text: title.toUpperCase(), tone: 'second', bold: true },
+  ...(note === undefined ? [] : [{ text: `  ${note}`, tone: 'quiet' } as Segment<P>]),
+]
+
+/** A titled block of text or a short list, filled to its full width. */
+export function panel<P>({ title, note, rows }: { title: string; note?: string; rows: readonly PanelRow<P>[] }, width: number, setting: Setting = {}): Row<P>[] {
+  const line = (row: PanelRow<P>): Row<P> => lineIn(row, width, setting, 'panel')
+  const air = setting.roomy ? [line({ cells: [] })] : []
+  return [...air, line({ cells: titled(title, note) }), ...air, ...rows.map(line), ...air]
+}
+
+/**
+ * A list with columns, on the pane's own ground with every other row striped.
+ * `heads` names the columns at the right, laid out by the tool like its rows.
+ * Where the title does not fit beside them, the note goes first, then the names.
+ */
+export function table<P>(
+  { title, note, heads = [], rows }: { title: string; note?: string; heads?: Row; rows: readonly PanelRow<P>[] },
+  width: number,
+  setting: Setting = {},
+): Row<P>[] {
+  const room = roomIn(width, setting)
+  const names: Row<P> = (heads as Row<P>).map((s) => ({ tone: 'second', bold: true, ...s }))
+  const fits = (left: Row<P>): boolean => sizeOf(left) + 2 + sizeOf(names) <= room
+  const own = titled<P>(title)
+  const all = titled<P>(title, note)
+  const heading = names.length === 0 ? all : fits(all) ? spread(all, names, room) : fits(own) ? spread(own, names, room) : own
   return [
-    line(heading, 'panel', none),
-    ...rows.map((row) => {
-      if (!row.selected) return line(row.cells, 'panel', none)
-      const pressed = row.cells.findIndex((s) => s.press !== undefined)
-      const first = pressed >= 0 ? pressed : row.cells.findIndex((s) => s.text.trim() !== '')
-      const content = row.cells.map((s, i): Segment<P> => ({
-        ...s,
-        ...(s.tone === 'quiet' ? { tone: 'quietSelected' } : {}),
-        ...(i === first ? { bold: true } : {}),
-      }))
-      return line(content, 'selected', { text: '▎', tone: 'accent' })
-    }),
+    lineIn({ cells: heading }, width, setting),
+    ...(setting.roomy ? [BLANK as Row<P>] : []),
+    ...rows.map((row, i) => lineIn(row, width, setting, i % 2 === 1 ? 'stripe' : undefined)),
   ]
 }
 
@@ -243,7 +289,7 @@ export function footer<P = never>(keys: readonly { key: string; does: string; pr
   for (const { key, does, press } of keys) {
     const button = press === undefined ? {} : { press, key: `key:${key}`, hotkey: key }
     const next: Row<P> = [
-      ...(row.length > 0 ? [{ text: '  ' }] : []),
+      ...(row.length > 0 ? [{ text: '   ' }] : []),
       { text: key, tone: 'accent', ...button },
       { text: ` ${clean(does)}`, tone: 'quiet', ...button },
     ]
@@ -252,3 +298,25 @@ export function footer<P = never>(keys: readonly { key: string; does: string; pr
   }
   return row
 }
+
+/** A pane in three parts. The head and the foot stay in view, the body scrolls when it has to. */
+export interface Screen<P = never> {
+  head: Row<P>[]
+  body: Row<P>[]
+  foot: Row<P>[]
+}
+
+/**
+ * A screen set to a height, its foot on the last row. `isTall` says that the
+ * body does not fit and has to scroll. A height of null is a pane that is as
+ * high as what it holds.
+ */
+export function stand<P>(screen: Screen<P>, height: number | null): Screen<P> & { isTall: boolean } {
+  const spare = height === null ? 0 : height - screen.head.length - screen.body.length - screen.foot.length
+  const air = Array.from({ length: Math.max(0, spare) }, () => BLANK as Row<P>)
+  return { ...screen, body: air.length > 0 ? [...screen.body, ...air] : screen.body, isTall: spare < 0 }
+}
+
+/** Rows with a margin at their left. */
+export const indent = <P>(rows: readonly Row<P>[], margin: number): Row<P>[] =>
+  margin <= 0 ? [...rows] : rows.map((row) => [{ text: ' '.repeat(margin) }, ...row])

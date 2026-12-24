@@ -2,17 +2,23 @@ import { expect, test } from 'claude-code/testing'
 
 import { model, server } from './fixtures'
 import { cells } from './kit/cells'
-import { detail, notice, overview, tokens } from './layout'
-import type { PaneRow, View } from './layout'
+import * as layout from './layout'
+import { tokens } from './layout'
+import type { PaneRow, PaneScreen, View } from './layout'
 
 const text = (rows: PaneRow[]): string => rows.map((r) => r.map((s) => s.text).join('')).join('\n')
-const at = (over: Partial<View> = {}): View => ({ width: 80, focused: null, isTerminal: true, ...over })
+const flat = ({ head, body, foot }: PaneScreen): PaneRow[] => [...head, ...body, ...foot]
+const overview = (...of: Parameters<typeof layout.overview>): PaneRow[] => flat(layout.overview(...of))
+const detail = (...of: Parameters<typeof layout.detail>): PaneRow[] => flat(layout.detail(...of))
+const notice = (...of: Parameters<typeof layout.notice>): PaneRow[] => flat(layout.notice(...of))
+const at = (over: Partial<View> = {}): View => ({ width: 80, roomy: false, focused: null, isTerminal: true, ...over })
 
 test('no line is ever wider than the pane', () => {
   const long = { ...model, servers: [...model.servers, server('a-server-with-a-really-long-name-that-goes-on-and-on'), server('データベース-サーバー', { status: 'unused' })] }
   const over: string[] = []
   for (let width = 30; width <= 140; width++) {
-    for (const rows of [overview(long, 'all', at({ width })), ...long.servers.map((s) => detail(long, s, at({ width }))), notice('wrong', 'cannot read', 'x'.repeat(200), width)]) {
+    const view = at({ width, roomy: width >= 60 })
+    for (const rows of [overview(long, 'all', view), ...long.servers.map((s) => detail(long, s, view)), notice('wrong', 'cannot read', 'x'.repeat(200), view)]) {
       over.push(...rows.map((r) => text([r])).filter((t) => cells(t) > width))
     }
   }
@@ -77,7 +83,7 @@ test('every button has an address of its own, and focus lights one row', () => {
 })
 
 test('the keys are named in a terminal only', () => {
-  expect(text(overview(model, 'all', at()))).toContain('tab move  enter open')
+  expect(text(overview(model, 'all', at()))).toContain('tab move   enter open')
   expect(text(detail(model, model.servers[0]!, at()))).toContain('enter back')
   expect(text(overview(model, 'all', at({ isTerminal: false })))).not.toContain('enter')
 })
@@ -85,4 +91,50 @@ test('the keys are named in a terminal only', () => {
 test('small parts', () => {
   expect(tokens(360)).toBe('~100')
   expect(tokens(36_000)).toBe('~10.0k')
+})
+
+test('the keys are the last row, and the header stays out of what scrolls', () => {
+  for (const screen of [layout.overview(model, 'all', at({ roomy: true })), layout.detail(model, model.servers[0]!, at({ roomy: true }))]) {
+    expect(text(screen.foot.slice(-1))).toContain('enter')
+    expect(text(screen.body)).not.toContain('enter ')
+    expect(text(screen.head)).toContain('測')
+  }
+})
+
+test('the lists name their columns, and end at the right edge', () => {
+  const out = text(overview(model, 'all', at({ width: 110, roomy: true }))).split('\n')
+  expect(out.find((l) => l.includes('SENT WITH'))).toMatch(/TOKENS +TOOLS +CALLS {3}$/)
+  expect(out.find((l) => l.includes('DEFERRED'))).toMatch(/[^S] {2,}TOOLS +CALLS {3}$/)
+  expect(out.find((l) => l.startsWith('   issues'))).toMatch(/~14\.5k +9\/24 +412 {3}$/)
+})
+
+test('a list in which nothing was used has no empty lines for bars', () => {
+  const idle = { ...model, servers: [server('a', { reached: 0, loaded: null }), server('b', { reached: 0, loaded: null })] }
+  expect(text(overview(idle, 'all', at({ width: 110, roomy: true })))).not.toContain('─')
+})
+
+test('a cost that was never recorded is not called zero', () => {
+  const unseen = { ...model, servers: [server('a', { loaded: null })] }
+  expect(text(overview(unseen, 'all', at()))).toContain('not recorded')
+  expect(text(overview(unseen, 'all', at()))).not.toContain('~0')
+})
+
+test('servers that cannot be judged yet are not counted as fine', () => {
+  const early = { ...model, servers: [server('a', { status: 'unknown', loaded: null }), server('b', { status: 'unknown', loaded: null })] }
+  const rows = overview(early, 'all', at({ width: 110, roomy: true }))
+  expect(text(rows)).toContain('2 unclear')
+  expect(text(rows)).not.toContain('never called')
+  expect(rows[4]!.filter((s) => s.text === '▎').map((s) => s.tone)).toEqual(['second', 'second', 'second', 'good'])
+})
+
+test('the button of a server is its name alone, without the space after it', () => {
+  const buttons = overview(model, 'all', at()).flat().filter((s) => s.press?.kind === 'open')
+  expect(buttons.map((s) => s.text).filter((t) => t !== t.trimEnd())).toEqual([])
+})
+
+test('bars are as long in every list, and no remark in a tile is cut', () => {
+  const rows = overview(model, 'all', at({ width: 70, roomy: true }))
+  const bars = rows.map((r) => (text([r]).match(/[━─]+/)?.[0] ?? '').length).filter((n) => n > 0)
+  expect(new Set(bars).size).toBe(1)
+  expect(text(rows.slice(4, 10))).not.toContain('…')
 })

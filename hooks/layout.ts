@@ -1,7 +1,7 @@
 import type { AriadneScope, ReportModel, ServerSummary } from '../types'
 import { cells, clean, fit, wrap } from './kit/cells'
-import { BLANK, MARKS, SIGNS, bar, footer, header, panel, roomIn, tabs, tiles } from './kit/parts'
-import type { PanelRow, Row, State } from './kit/parts'
+import { BLANK, MARKS, SIGNS, bar, footer, header, panel, roomIn, sizeOf, table, tabs, tiles } from './kit/parts'
+import type { PanelRow, Row, Screen, State } from './kit/parts'
 
 /*
  * What stands where in the pane, built from the AraneaDev UI kit. Nothing here
@@ -14,9 +14,14 @@ export type Press = { kind: 'scope'; scope: AriadneScope } | { kind: 'open'; ser
 /** One line of the pane. */
 export type PaneRow = Row<Press>
 
+/** The pane in its three parts: the middle one scrolls. */
+export type PaneScreen = Screen<Press>
+
 /** What the pane is like now. */
 export interface View {
   width: number
+  /** Whether there is space for air around the text. */
+  roomy: boolean
   /** The address of the button that has the keyboard, or null. */
   focused: string | null
   /** Whether there are keys to name. */
@@ -40,8 +45,8 @@ const count = (value: number, one: string, many = `${one}s`): string => `${value
 const top = (context: string, state: State, status: string, width: number): PaneRow =>
   header({ mark: MARKS.ariadne, name: 'ariadne', context, status: { state, text: status } }, width)
 
-const paragraph = (text: string, width: number): PanelRow<Press>[] =>
-  wrap(clean(text), roomIn(width)).map((l) => ({ cells: [{ text: l, tone: 'quiet' }] }))
+const paragraph = (text: string, view: View): PanelRow<Press>[] =>
+  wrap(clean(text), roomIn(view.width, view)).map((l) => ({ cells: [{ text: l, tone: 'quiet' }] }))
 
 const keys = (view: View, enter: string): PaneRow[] =>
   view.isTerminal ? [BLANK, footer([{ key: 'tab', does: 'move' }, { key: 'enter', does: enter }], view.width)] : []
@@ -51,11 +56,11 @@ const keys = (view: View, enter: string): PaneRow[] =>
  * @param state How that stands.
  * @param status The short form, for the header.
  * @param text The sentence.
- * @param width The pane's width.
- * @returns The rows.
+ * @param view The pane.
+ * @returns The screen.
  */
-export function notice(state: State, status: string, text: string, width: number): PaneRow[] {
-  return [top('', state, status, width), BLANK, ...panel({ title: 'Ledger', rows: paragraph(text, width) }, width)]
+export function notice(state: State, status: string, text: string, view: View): PaneScreen {
+  return { head: [top('', state, status, view.width), BLANK], body: panel({ title: 'Ledger', rows: paragraph(text, view) }, view.width, view), foot: [] }
 }
 
 const isDroppable = (s: ServerSummary): boolean => s.status === 'unused' || s.status === 'failing'
@@ -85,7 +90,7 @@ function dropPanel(model: ReportModel, view: View): PaneRow[] {
       selected: view.focused === key,
       cells: [
         { text: `${SIGNS[state]} `, tone: state },
-        { text: fit(name, Math.min(cells(name), Math.max(8, roomIn(view.width) - note.length - 4))), press: { kind: 'open', server: s.key }, key },
+        { text: fit(name, Math.min(cells(name), Math.max(8, roomIn(view.width, view) - note.length - 4))), press: { kind: 'open', server: s.key }, key },
         { text: `  ${note}`, tone: 'quiet' },
       ],
     }
@@ -93,42 +98,57 @@ function dropPanel(model: ReportModel, view: View): PaneRow[] {
   if (rows.length === 0) {
     rows.push(
       ...(model.servers.some((s) => s.status === 'unknown')
-        ? paragraph('Nothing stands out yet, but some servers have too little recorded to judge.', view.width)
+        ? paragraph('Nothing stands out yet, but some servers have too little recorded to judge.', view)
         : [{ cells: [{ text: `${SIGNS.fine} `, tone: 'good' }, { text: 'Nothing. Every server that costs you something gets used.' }] } satisfies PanelRow<Press>]),
     )
   }
-  return panel({ title: 'What can I drop?', rows }, view.width)
+  return panel({ title: 'What can I drop?', rows }, view.width, view)
 }
 
+/** The columns at the right of a list, in the order they are given up last. */
+const COLUMNS = { tokens: 8, tools: 7, calls: 8 }
+
 /**
- * One server as a line: its name, a bar and two figures.
- * @param s The server.
+ * One kind of server as a list: names, bars and figures that line up.
+ * @param title What these servers have in common.
+ * @param note What that means.
+ * @param servers The servers, at least one.
+ * @param isSent Whether they cost tokens up front. The bar then shows that, and reach otherwise.
+ * @param nameWidth The columns every name gets.
  * @param view The pane.
- * @param nameWidth The columns every name in the list gets.
- * @param heaviest The most any server sends up front, or null to draw reach instead.
- * @returns The row.
+ * @returns The table.
  */
-function serverRow(s: ServerSummary, view: View, nameWidth: number, heaviest: number | null): PanelRow<Press> {
-  const reach = `${s.reached}/${s.tools ?? '?'}`.padStart(7)
-  const calls = count(s.calls, 'call').padStart(13)
-  // Left blank in the other lists, so the columns after it line up.
-  const figure = (heaviest === null ? '' : tokens(s.loaded?.upfront_bytes ?? 0)).padStart(8)
-  const room = Math.min(20, roomIn(view.width) - nameWidth - 1 - figure.length - reach.length - calls.length)
-  const drawn = room < 4 ? [] : heaviest === null
-    ? bar(s.reached, s.tools ?? 0, room, 'fine')
-    : bar(s.loaded?.upfront_bytes ?? 0, heaviest, room)
-  const key = `list:${s.key}`
-  return {
-    selected: view.focused === key,
-    cells: [
-      { text: fit(clean(s.name), nameWidth), press: { kind: 'open', server: s.key }, key },
-      { text: ' ' },
-      ...drawn,
-      { text: figure },
-      { text: reach, tone: 'quiet' },
-      ...(room < 0 ? [] : [{ text: calls, tone: 'quiet' as const }]),
-    ],
-  }
+function list(title: string, note: string, servers: ServerSummary[], isSent: boolean, nameWidth: number, view: View): PaneRow[] {
+  const cost = (s: ServerSummary): number => s.loaded?.upfront_bytes ?? 0
+  const heaviest = Math.max(0, ...servers.map(cost))
+  const free = roomIn(view.width, view) - nameWidth
+  const wanted = (isSent ? ['tokens', 'tools', 'calls'] : ['tools', 'calls']) as (keyof typeof COLUMNS)[]
+  const shown = wanted.filter((_, i) => wanted.slice(0, i + 1).reduce((sum, c) => sum + COLUMNS[c], 0) <= free)
+  const figures = (s: ServerSummary): PaneRow => shown.map((c) => {
+    const value = c === 'tokens' ? tokens(cost(s)) : c === 'tools' ? `${s.reached}/${s.tools ?? '?'}` : s.calls.toLocaleString('en-US')
+    return { text: value.padStart(COLUMNS[c]), ...(c === 'tokens' ? {} : { tone: 'quiet' as const }) }
+  })
+  const between = free - shown.reduce((sum, c) => sum + COLUMNS[c], 0)
+  // As long in every list, also where there is no column for tokens.
+  // Nothing used is a column of empty lines, which says less than the zeros beside it.
+  const room = isSent || servers.some((s) => s.reached > 0) ? Math.min(40, between - (isSent ? 0 : COLUMNS.tokens) - 4) : 0
+  const rows = servers.map((s): PanelRow<Press> => {
+    const drawn = room < 4 ? [] : isSent ? bar(cost(s), heaviest, room) : bar(s.reached, s.tools ?? 0, room, 'fine')
+    const key = `list:${s.key}`
+    const lead = drawn.length > 0 ? 2 : 0
+    const name = fit(clean(s.name), nameWidth).trimEnd()
+    return {
+      selected: view.focused === key,
+      cells: [
+        { text: name, press: { kind: 'open', server: s.key }, key },
+        { text: ' '.repeat(nameWidth - cells(name) + lead) },
+        ...drawn,
+        { text: ' '.repeat(Math.max(0, between - lead - sizeOf(drawn))) },
+        ...figures(s),
+      ],
+    }
+  })
+  return table({ title, note, heads: shown.map((c) => ({ text: c.toUpperCase().padStart(COLUMNS[c]) })), rows }, view.width, view)
 }
 
 /**
@@ -153,49 +173,50 @@ function notes(model: ReportModel): string[] {
  * @param model The report.
  * @param scope Which sessions it covers.
  * @param view The pane.
- * @returns The rows.
+ * @returns The screen.
  */
-export function overview(model: ReportModel, scope: AriadneScope, view: View): PaneRow[] {
+export function overview(model: ReportModel, scope: AriadneScope, view: View): PaneScreen {
   const { width } = view
   const calls = count(model.calls, 'call')
   const [state, status] = verdict(model)
   const tab = (own: AriadneScope, label: string) => ({ label, press: { kind: 'scope', scope: own } as const, key: `scope:${own}` })
-  const rows: PaneRow[] = [
+  const head: PaneRow[] = [
     top(scope === 'all' ? `${count(model.sessions, 'session')} · ${calls}` : calls, state, status, width),
     BLANK,
     tabs<Press>([tab('all', 'All sessions'), tab('session', 'This session')], scope === 'all' ? 0 : 1, width),
     BLANK,
   ]
-  if (model.servers.length === 0) return [...rows, ...panel({ title: 'Servers', rows: paragraph('No MCP servers recorded yet.', width) }, width), ...keys(view, 'open')]
+  const foot = keys(view, 'open')
+  if (model.servers.length === 0) return { head, body: panel({ title: 'Servers', rows: paragraph('No MCP servers recorded yet.', view) }, width, view), foot }
 
   const of = (wanted: ServerSummary['status']): number => model.servers.filter((s) => s.status === wanted).length
   const sent = model.servers.filter((s) => (s.loaded?.upfront_bytes ?? 0) > 0)
   const quiet = model.servers.filter((s) => s.loaded?.upfront_bytes === 0)
   const unknown = model.servers.filter((s) => s.loaded === null)
   const total = tokens(sent.reduce((sum, s) => sum + (s.loaded?.upfront_bytes ?? 0), 0))
-  rows.push(
+  const unclear = of('unknown')
+  const body: PaneRow[] = [
     ...tiles([
-      { label: 'Every request', figure: total, remark: 'tokens', state: 'neutral' },
-      { label: 'Servers', figure: String(model.servers.length), state: 'neutral' },
-      { label: 'Unused', figure: String(of('unused')), state: of('unused') > 0 ? 'look' : 'fine' },
-      { label: 'Failing', figure: String(of('failing')), state: of('failing') > 0 ? 'wrong' : 'fine' },
-    ], width),
+      sent.length + quiet.length > 0
+        ? { label: 'Every request', figure: total, remark: 'tokens', state: 'neutral' }
+        : { label: 'Every request', figure: '-', remark: 'not recorded', state: 'neutral' },
+      { label: 'Servers', figure: String(model.servers.length), remark: `${of('used')} used`, state: 'neutral' },
+      { label: 'Unused', figure: String(of('unused')), remark: unclear > 0 ? `${unclear} unclear` : 'never called', state: of('unused') > 0 ? 'look' : unclear > 0 ? 'neutral' : 'fine' },
+      { label: 'Failing', figure: String(of('failing')), remark: 'unreachable', state: of('failing') > 0 ? 'wrong' : 'fine' },
+    ], width, view),
     BLANK,
     ...dropPanel(model, view),
-  )
+  ]
 
   const longest = Math.max(...model.servers.map((s) => cells(clean(s.name))))
   const nameWidth = Math.min(longest, Math.max(10, Math.floor(width * 0.4)))
-  const list = (title: string, note: string, servers: ServerSummary[], heaviest: number | null): void => {
-    if (servers.length > 0) rows.push(BLANK, ...panel({ title, note, rows: servers.map((s) => serverRow(s, view, nameWidth, heaviest)) }, width))
-  }
-  list('Sent with every request', `${total} tokens`, sent, Math.max(0, ...sent.map((s) => s.loaded?.upfront_bytes ?? 0)))
-  list('Deferred until used', 'costs only the names', quiet, null)
-  list('Not recorded', 'what was sent is unknown', unknown, null)
+  if (sent.length > 0) body.push(BLANK, ...list('Sent with every request', `${total} tokens`, sent, true, nameWidth, view))
+  if (quiet.length > 0) body.push(BLANK, ...list('Deferred until used', 'costs only the names', quiet, false, nameWidth, view))
+  if (unknown.length > 0) body.push(BLANK, ...list('Not recorded', 'what was sent is unknown', unknown, false, nameWidth, view))
 
   const worth = [...notes(model), ...(model.removed.length > 0 ? [`No longer configured: ${model.removed.join(', ')}`] : [])]
-  if (worth.length > 0) rows.push(BLANK, ...panel({ title: 'Worth knowing', rows: worth.flatMap((t) => paragraph(t, width)) }, width))
-  return [...rows, ...keys(view, 'open')]
+  if (worth.length > 0) body.push(BLANK, ...panel({ title: 'Worth knowing', rows: worth.flatMap((t) => paragraph(t, view)) }, width, view))
+  return { head, body, foot }
 }
 
 /**
@@ -203,9 +224,9 @@ export function overview(model: ReportModel, scope: AriadneScope, view: View): P
  * @param model The report it is part of.
  * @param s The server.
  * @param view The pane.
- * @returns The rows.
+ * @returns The screen.
  */
-export function detail(model: ReportModel, s: ServerSummary, view: View): PaneRow[] {
+export function detail(model: ReportModel, s: ServerSummary, view: View): PaneScreen {
   const { width } = view
   const line = (label: string, value: string, state?: State): PanelRow<Press> =>
     ({ cells: [{ text: label.padEnd(12), tone: 'quiet' }, { text: value, ...(state ? { tone: 'wrong' as const } : {}) }] })
@@ -214,29 +235,25 @@ export function detail(model: ReportModel, s: ServerSummary, view: View): PaneRo
   const status: [State, string] =
     s.status === 'unused' ? ['look', 'unused'] : s.status === 'failing' ? ['wrong', 'failing'] : s.status === 'used' ? ['fine', 'used'] : ['neutral', s.status]
   const back: PaneRow = [{ text: '‹ All servers', tone: 'accent', press: { kind: 'back' }, key: 'back', ...(view.focused === 'back' ? { bold: true, fill: 'selected' as const } : {}) }]
-  const rows: PaneRow[] = [
-    top(clean(s.name), ...status, width),
-    BLANK,
-    back,
-    BLANK,
+  const body: PaneRow[] = [
     ...panel({ title: 'Server', note: s.name, rows: [
       line('up front', s.loaded ? `${bytes(s.loaded.upfront_bytes)}, ${count(s.loaded.upfront_tools, 'tool')}` : 'not recorded'),
       line('deferred', s.loaded ? `${count(s.loaded.deferred_tools, 'tool')}, ${s.loaded.fetched_tools} fetched` : 'not recorded'),
       line('defined', s.defined_bytes === null ? `unmeasured (${s.unmeasured})` : bytes(s.defined_bytes)),
-      { cells: [{ text: 'reach'.padEnd(12), tone: 'quiet' }, ...bar(s.reached, s.tools ?? 0, Math.min(16, roomIn(width) - 12), 'fine'), { text: ` ${s.reached} of ${s.tools ?? '?'} tools` }] },
+      { cells: [{ text: 'reach'.padEnd(12), tone: 'quiet' }, ...bar(s.reached, s.tools ?? 0, Math.min(16, roomIn(width, view) - 12), 'fine'), { text: ` ${s.reached} of ${s.tools ?? '?'} tools` }] },
       line('calls', s.calls.toLocaleString('en-US')),
       line('errors', s.errors ? `${failed} of ${s.errors.counted}` : s.calls === 0 ? 'no calls' : 'not recorded', failed > 0 ? 'wrong' : undefined),
       line('returned', bytes(s.returned_bytes)),
       ...(s.largest ? [line('largest', `${bytes(s.largest.bytes)}, ${s.largest.tool}`)] : []),
       ...(s.p50_ms === null ? [] : [line('latency', `${s.p50_ms} ms median, ${s.p95_ms} ms p95`)]),
-    ] }, width),
+    ] }, width, view),
   ]
   const own = model.findings.filter((f) => f.servers.includes(s.key))
   if (own.length > 0) {
-    rows.push(BLANK, ...panel({ title: 'Findings', rows: own.flatMap((f): PanelRow<Press>[] => [
-      ...wrap(clean(f.title), roomIn(width)).map((l) => ({ cells: [{ text: l }] })),
-      ...f.evidence.flatMap((e) => paragraph(e, width)),
-    ]) }, width))
+    body.push(BLANK, ...panel({ title: 'Findings', rows: own.flatMap((f): PanelRow<Press>[] => [
+      ...wrap(clean(f.title), roomIn(width, view)).map((l) => ({ cells: [{ text: l }] })),
+      ...f.evidence.flatMap((e) => paragraph(e, view)),
+    ]) }, width, view))
   }
-  return [...rows, ...keys(view, 'back')]
+  return { head: [top(clean(s.name), ...status, width), BLANK, back, BLANK], body, foot: keys(view, 'back') }
 }

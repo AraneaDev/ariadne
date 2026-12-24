@@ -81,6 +81,8 @@ export interface AriadneReport {
 export interface AriadneLook {
   theme: string | null
   depth: 'full' | '256' | 'basic'
+  /** Whether this Claude Code can scroll the middle of a pane and leave its keys in place. */
+  canScroll: boolean
 }
 
 declare module 'claude-code' {
@@ -97,6 +99,8 @@ declare module 'claude-code' {
       server: Shaped<string | null>
       /** What decides the pane's colours: the theme in /config, null when unread, and how many colours the terminal shows. */
       look: Shaped<AriadneLook>
+      /** The address of the button that opened the server in view, or null. */
+      openedFrom: Shaped<string | null>
       /** The address of the button that has the keyboard, or null. */
       focused: Shaped<string | null>
     }

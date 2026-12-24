@@ -14,6 +14,7 @@ const PANE = {
 function engine(on: On, answer: () => { exitCode: number; stdout?: string; stderr?: string }, theme: unknown = 'dark', env: Record<string, string> = { COLORTERM: 'truecolor' }) {
   const runs: string[][] = []
   const tools: { name: string; isDeferred?: boolean }[] = []
+  const focus: unknown[] = []
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'ariadne' } }))
   on('tool.register', (_, e) => {
@@ -24,6 +25,11 @@ function engine(on: On, answer: () => { exitCode: number; stdout?: string; stder
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.close', () => ({ value: undefined }))
   on('ui.focus', () => ({}))
+  // The plugin's own calls arrive under its name.
+  on('ui.focus', { plugin: 'ariadne' }, (_, e) => {
+    focus.push(e.element ?? (e as { key?: unknown }).key)
+    return {}
+  })
   on('config.list', () => {
     if (theme === null) throw new Error('no config here')
     return { value: [{ key: 'verbose', value: true }, { key: 'theme', value: theme }] } as never
@@ -36,7 +42,7 @@ function engine(on: On, answer: () => { exitCode: number; stdout?: string; stder
     const a = answer()
     return { value: { exitCode: a.exitCode, stdout: a.stdout ?? '', stderr: a.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  return { runs, tools }
+  return { runs, tools, focus }
 }
 
 const good = () => ({ exitCode: 0, stdout: JSON.stringify(model) })
@@ -199,7 +205,7 @@ test('a report without servers and one still being read have the same header', a
 })
 
 test('a Claude Code without config or environment to read still gets a pane', async () => {
-  expect(await lookOf({} as never)).toEqual({ theme: null, depth: 'basic' })
+  expect(await lookOf({} as never)).toEqual({ theme: null, depth: 'basic', canScroll: false })
 })
 
 test('outside the terminal the text asks for a fixed width, the way every version knows it', async ($, on) => {
@@ -207,5 +213,56 @@ test('outside the terminal the text asks for a fixed width, the way every versio
   const ui = await opened($, mock.clock(on), 'desktop')
   expect((await ui.find({ type: 'Text', text: /^ariadne$/ }))?.props.mono).toBe(true)
   expect((await ui.findAll({ type: 'Box' })).some((b) => 'mono' in b.props)).toBe(false)
+  await ui.unmount()
+})
+
+/** The pane beside the chat, so many rows high. */
+const docked = (bodyRows: number) => ({ ...PANE, surface: 'terminal' as const, props: { ...PANE.props, placement: 'dock' as const, scroll: { offset: 0, bodyRows } } })
+const scrollers = async (ui: { findAll: (of: { type: 'Box' }) => Promise<{ props: Record<string, unknown> }[]> }) =>
+  (await ui.findAll({ type: 'Box' })).filter((b) => b.props.overflowY === 'scroll').length
+const lines = async (ui: { findAll: (of: { type: 'Box' }) => Promise<{ props: Record<string, unknown>; text?: string }[]> }) =>
+  (await ui.findAll({ type: 'Box' })).filter((b) => b.props.height === 1)
+
+for (const [version, tall] of [['2.1.358', 1], ['2.1.337', 1], ['2.1.336', 0]] as const) {
+  test(`on ${version} the keys stand on the last row, and a long pane ${tall ? 'scrolls between header and keys' : 'scrolls whole'}`, async ($, on) => {
+    engine(on, good)
+    on('session.version', () => ({ value: { version, base: version } }) as never)
+    const clock = mock.clock(on)
+    await start($)
+    await $.command.run(TOGGLE)
+    await clock.settle()
+    const high = await $.ui.mount(docked(80))
+    const rows = await lines(high)
+    expect(rows).toHaveLength(80)
+    expect(rows.at(-1)?.text).toMatch(/enter/)
+    expect(await scrollers(high)).toBe(0)
+    await high.unmount()
+    const low = await $.ui.mount(docked(20))
+    expect(await scrollers(low)).toBe(tall)
+    await low.unmount()
+  })
+}
+
+test('inside tmux, where Claude Code draws in 256 colours, the pane leaves them to its theme', async ($, on) => {
+  const inside = async (env: Record<string, string>) => {
+    engine(on, good, 'dark', { COLORTERM: 'truecolor', ...env })
+    const ui = await opened($, mock.clock(on))
+    const color = (await ui.find({ type: 'Text', text: /^測$/u }))?.props.color
+    await ui.unmount()
+    return color
+  }
+  expect(await inside({ TMUX: '/tmp/tmux-1/default,1,0' })).toBe('suggestion')
+})
+
+test('the keyboard goes along: into a server to the way back, and back to that server', async ($, on) => {
+  const { focus } = engine(on, good)
+  const ui = await opened($, mock.clock(on))
+  await ui.press({ key: 'list:issues' })
+  expect(focus).toEqual(['back'])
+  await ui.press({ key: 'back' })
+  expect(focus).toEqual(['back', 'list:issues'])
+  await ui.press({ key: 'drop:browser' })
+  await ui.press({ key: 'back' })
+  expect(focus.slice(2)).toEqual(['back', 'drop:browser'])
   await ui.unmount()
 })
