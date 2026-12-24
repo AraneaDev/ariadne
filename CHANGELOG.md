@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.0](https://github.com/AraneaDev/ariadne/compare/v1.1.0...v1.2.0) (2026-12-24)
+
+
+### Features
+
+* draw the pane in the AraneaDev house style ([#44](https://github.com/AraneaDev/ariadne/issues/44)) ([acf7dba](https://github.com/AraneaDev/ariadne/commit/acf7dbaa58d372bee1076db735b6c721f7754a16))
+
+
+### Fixes
+
+* open the pane on Claude Code versions with less to read ([acf7dba](https://github.com/AraneaDev/ariadne/commit/acf7dbaa58d372bee1076db735b6c721f7754a16))
+
 ## [1.1.0](https://github.com/AraneaDev/ariadne/compare/v1.0.0...v1.1.0) (2026-12-24)
 
 
