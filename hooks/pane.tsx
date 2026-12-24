@@ -1,10 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
-import type { AriadneReport, AriadneScope, ReportModel } from '../types'
+import type { AriadneLook, AriadneReport, AriadneScope, ReportModel } from '../types'
 import { ariadne } from './ariadne'
-import { detail, overview } from './layout'
-import type { Press } from './layout'
+import { chooseForPane, colorDepth } from './kit/colours'
+import { paint } from './kit/paint'
+import { detail, notice, overview } from './layout'
+import type { PaneRow, Press, View } from './layout'
 
 const PANE = 'ariadne'
 /** The slash command that opens and closes the pane. */
@@ -17,6 +19,8 @@ const error = atom({ plugin: 'ariadne', key: 'error' } as const, null as string 
 const isOpen = atom({ plugin: 'ariadne', key: 'isOpen' } as const, false, { shape: 'open-1' })
 const scope = atom({ plugin: 'ariadne', key: 'scope' } as const, 'all' as AriadneScope, { shape: 'scope-1' })
 const server = atom({ plugin: 'ariadne', key: 'server' } as const, null as string | null, { shape: 'server-1' })
+const look = atom({ plugin: 'ariadne', key: 'look' } as const, { theme: null, depth: 'basic' } as AriadneLook, { shape: 'look-1' })
+const focused = atom({ plugin: 'ariadne', key: 'focused' } as const, null as string | null, { shape: 'focused-1' })
 
 // One read at a time. A request while one runs asks for exactly one more after it.
 let running = false
@@ -56,6 +60,28 @@ async function refresh($: EngineInterface): Promise<void> {
   }
 }
 
+/** Reads what decides the colours. What cannot be read leaves the pane in Claude's own. Never throws. */
+async function readLook($: EngineInterface): Promise<void> {
+  const [rows, COLORTERM, TERM, WT_SESSION] = await Promise.all([
+    $.config.list().catch(() => []),
+    $.env.get('COLORTERM').catch(() => undefined),
+    $.env.get('TERM').catch(() => undefined),
+    $.env.get('WT_SESSION').catch(() => undefined),
+  ]).catch(() => [[], undefined, undefined, undefined] as const)
+  const theme = rows.find((row) => row.key === 'theme')?.value
+  await update($, look, () => ({ theme: typeof theme === 'string' ? theme : null, depth: colorDepth({ COLORTERM, TERM, WT_SESSION }) })).catch(() => {})
+}
+
+/** What the pane shows now. */
+async function rowsOf($: EngineInterface, view: View): Promise<PaneRow[]> {
+  const [now, failed, wanted, opened] = await Promise.all([read($, report), read($, error), read($, scope), read($, server)])
+  if (failed !== null) return notice('wrong', 'cannot read', `Ariadne could not read its ledger: ${failed}`, view.width)
+  // A report for the other scope is not shown as this one's.
+  if (now === null || now.scope !== wanted) return notice('neutral', 'reading', 'Reading the ledger…', view.width)
+  const one = opened === null ? undefined : now.model.servers.find((s) => s.key === opened)
+  return one ? detail(now.model, one, view) : overview(now.model, wanted, view)
+}
+
 async function press($: EngineInterface, p: Press): Promise<void> {
   if (p.kind === 'back') return void (await update($, server, () => null))
   if (p.kind === 'open') return void (await update($, server, () => p.server))
@@ -72,6 +98,8 @@ export function costPane(on: On): void {
     }
     await update($, isOpen, () => true)
     await update($, server, () => null)
+    await update($, focused, () => null)
+    await readLook($)
     // An older Claude Code refuses `backgroundColor`, and gets the pane on its own fill.
     await $.ui.open({ id: PANE, title: 'Ariadne', backgroundColor: 'transparent' }).catch(() => $.ui.open({ id: PANE, title: 'Ariadne' }))
     void refresh($)
@@ -83,6 +111,21 @@ export function costPane(on: On): void {
     return next(e)
   })
 
+  // Which row to light. Focus can also land on something the engine drew, which has no address.
+  on('ui.focus', { requestId: PANE }, async ($, e, next) => {
+    const done = await next(e)
+    if (done.deny === undefined) await update($, focused, () => e.element ?? null)
+    return done
+  })
+
+  // A theme picked in /config while the pane is open.
+  on('config.set', { key: 'theme' }, async ($, e, next) => {
+    const done = await next(e)
+    const theme = done.value
+    if (done.deny === undefined && typeof theme === 'string') await update($, look, (was) => ({ ...was, theme }))
+    return done
+  })
+
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
     if (await read($, isOpen).catch(() => false)) void refresh($)
@@ -91,25 +134,20 @@ export function costPane(on: On): void {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Text } = $.ui.resolve(e)
-    const [now, failed, wanted, opened] = await Promise.all([read($, report), read($, error), read($, scope), read($, server)])
+    const [seen, ring] = await Promise.all([read($, look), read($, focused)])
+    const isTerminal = e.surface === 'terminal'
     const width = Math.max(30, e.props.bodyColumns)
-    if (failed !== null) return <Text wrap="truncate-end" color="error">Ariadne could not read its ledger: {failed}</Text>
-    // A report for the other scope is not shown as this one's.
-    if (now === null || now.scope !== wanted) return <Text color="inactive">Reading the ledger…</Text>
-    const one = opened === null ? undefined : now.model.servers.find((s) => s.key === opened)
-    const rows = one ? detail(now.model, one, width) : overview(now.model, wanted, width)
+    const set = chooseForPane({ theme: seen.theme, surface: e.surface, depth: seen.depth })
+    const rows = await rowsOf($, { width, focused: e.props.isFocused ? ring : null, isTerminal })
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" {...(isTerminal ? {} : { mono: true })}>
         {rows.map((row, i) => (
           <Box key={`row-${i}`} width={width} height={1} overflow="hidden">
             {row.map((s) => {
               const p = s.press
-              return p === undefined ? (
-                <Text wrap="truncate-end" {...(s.color ? { color: s.color } : {})} {...(s.bold ? { bold: true } : {})}>
-                  {s.text}
-                </Text>
-              ) : (
-                <Button key={JSON.stringify(p)} plain label={s.text} onPress={() => press($, p)} />
+              const text = <Text wrap="truncate-end" {...paint(s, set)}>{s.text}</Text>
+              return p === undefined ? text : (
+                <Button key={s.key ?? JSON.stringify(p)} plain onPress={() => press($, p)}>{text}</Button>
               )
             })}
           </Box>

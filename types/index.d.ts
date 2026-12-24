@@ -77,6 +77,12 @@ export interface AriadneReport {
   model: ReportModel
 }
 
+/** What decides which colours the pane is drawn in. */
+export interface AriadneLook {
+  theme: string | null
+  depth: 'full' | '256' | 'basic'
+}
+
 declare module 'claude-code' {
   interface PluginState {
     ariadne: {
@@ -89,6 +95,10 @@ declare module 'claude-code' {
       scope: Shaped<AriadneScope>
       /** The key of the server whose detail is shown, or null for the overview. */
       server: Shaped<string | null>
+      /** What decides the pane's colours: the theme in /config, null when unread, and how many colours the terminal shows. */
+      look: Shaped<AriadneLook>
+      /** The address of the button that has the keyboard, or null. */
+      focused: Shaped<string | null>
     }
   }
 }

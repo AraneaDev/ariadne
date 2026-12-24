@@ -10,7 +10,7 @@ const PANE = {
 } as const
 
 /** The engine beneath the plugin: a session, and a CLI whose answers the test picks. */
-function engine(on: On, answer: () => { exitCode: number; stdout?: string; stderr?: string }) {
+function engine(on: On, answer: () => { exitCode: number; stdout?: string; stderr?: string }, theme: unknown = 'dark', env: Record<string, string> = { COLORTERM: 'truecolor' }) {
   const runs: string[][] = []
   const tools: { name: string; isDeferred?: boolean }[] = []
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -22,6 +22,13 @@ function engine(on: On, answer: () => { exitCode: number; stdout?: string; stder
   on('session.id', () => ({ value: 'sess-1' }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.close', () => ({ value: undefined }))
+  on('ui.focus', () => ({}))
+  on('config.list', () => {
+    if (theme === null) throw new Error('no config here')
+    return { value: [{ key: 'verbose', value: true }, { key: 'theme', value: theme }] } as never
+  })
+  on('config.set', (_, e) => ((e as { value: unknown }).value === 'refused' ? { deny: 'no' } : { value: (e as { value: unknown }).value }) as never)
+  on('env.get', (_, e) => ({ value: env[(e as { name: string }).name] }) as never)
   on('turn.complete', () => ({ text: '', reason: 'answer', category: null, explanation: null }))
   on('process.run', (_, e) => {
     runs.push([...(e as { argv: readonly string[] }).argv])
@@ -46,7 +53,7 @@ test('the command opens the pane, which reads the report once and shows it on ev
   await clock.settle()
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ type: 'Text', text: /What can I drop/ })).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /WHAT CAN I DROP/ }))?.text).toMatch(/WHAT CAN I DROP/)
     await ui.unmount()
   }
   expect(runs).toHaveLength(1)
@@ -60,10 +67,10 @@ test('pressing a server shows its detail, and back returns', async ($, on) => {
   await $.command.run(TOGGLE)
   await clock.settle()
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await ui.press({ key: JSON.stringify({ kind: 'open', server: 'issues' }) })
-  expect(await ui.find({ type: 'Text', text: /9 of 24 tools/ })).toBeDefined()
-  await ui.press({ key: JSON.stringify({ kind: 'back' }) })
-  expect(await ui.find({ type: 'Text', text: /What can I drop/ })).toBeDefined()
+  await ui.press({ key: 'list:issues' })
+  expect((await ui.find({ type: 'Text', text: /9 of 24 tools/ }))?.text).toMatch(/9 of 24 tools/)
+  await ui.press({ key: 'back' })
+  expect((await ui.find({ type: 'Text', text: /WHAT CAN I DROP/ }))?.text).toMatch(/WHAT CAN I DROP/)
   await ui.unmount()
 })
 
@@ -74,7 +81,7 @@ test('the session scope asks the CLI for this session only', async ($, on) => {
   await $.command.run(TOGGLE)
   await clock.settle()
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await ui.press({ key: JSON.stringify({ kind: 'scope', scope: 'session' }) })
+  await ui.press({ key: 'scope:session' })
   await clock.settle()
   expect(runs.at(-1)!.slice(-2)).toEqual(['--session', 'sess-1'])
   await ui.unmount()
@@ -87,7 +94,7 @@ test('a failing CLI is said in the pane, not thrown', async ($, on) => {
   await $.command.run(TOGGLE)
   await clock.settle()
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /no bun here/ })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /no bun here/ }))?.text).toMatch(/no bun here/)
   await ui.unmount()
 })
 
@@ -116,4 +123,76 @@ test('the tool is deferred and answers with the text report', async ($, on) => {
   const ran = await $.tool.call({ tool: 'mcp__ariadne__ariadne_costs' } as never)
   expect(JSON.stringify(ran)).toContain('64 sessions')
   expect(runs[0]!.at(-1)).toBe('report')
+})
+
+/** Opens the pane and mounts it, with the keyboard in it. */
+async function opened($: Engine, clock: { settle: () => Promise<void> }, surface: 'terminal' | 'desktop' = 'terminal') {
+  await start($)
+  await $.command.run(TOGGLE)
+  await clock.settle()
+  return $.ui.mount({ ...PANE, props: { ...PANE.props, isFocused: true }, surface })
+}
+const DARK = '#3bff9e'
+const LIGHT = '#00744a'
+const CLAUDE = 'suggestion'
+
+for (const [name, theme, env, surface, colour] of [
+  ['the dark theme', 'dark', { COLORTERM: 'truecolor' }, 'terminal', DARK],
+  ['the light theme', 'light', { COLORTERM: 'truecolor' }, 'terminal', LIGHT],
+  ['Windows Terminal, which sets no COLORTERM', 'dark', { WT_SESSION: 'x', TERM: 'xterm-256color' }, 'terminal', DARK],
+  ['auto', 'auto', { COLORTERM: 'truecolor' }, 'terminal', CLAUDE],
+  ['a terminal with 256 colours', 'dark', { TERM: 'xterm-256color' }, 'terminal', CLAUDE],
+  ['a theme that cannot be read', null, { COLORTERM: 'truecolor' }, 'terminal', CLAUDE],
+  ['the desktop app', 'dark', { COLORTERM: 'truecolor' }, 'desktop', CLAUDE],
+] as const) {
+  test(`the mark has the right colour in ${name}`, async ($, on) => {
+    engine(on, good, theme, env)
+    const ui = await opened($, mock.clock(on), surface)
+    expect((await ui.find({ type: 'Text', text: /^測$/u }))?.props.color).toBe(colour)
+    await ui.unmount()
+  })
+}
+
+test('a theme picked while the pane is open shows at once, a refused one does not', async ($, on) => {
+  engine(on, good)
+  const clock = mock.clock(on)
+  const ui = await opened($, clock)
+  const mark = async () => (await ui.find({ type: 'Text', text: /^測$/u }))?.props.color
+  await $.config.set({ key: 'theme', value: 'light' } as never)
+  await clock.settle()
+  expect(await mark()).toBe(LIGHT)
+  await $.config.set({ key: 'theme', value: 'refused' } as never)
+  await clock.settle()
+  expect(await mark()).toBe(LIGHT)
+  await ui.unmount()
+})
+
+test('the row with the keyboard is lit, and nothing is once the pane loses it', async ($, on) => {
+  engine(on, good)
+  const clock = mock.clock(on)
+  const ui = await opened($, clock)
+  const lit = async (pane: Pick<typeof ui, 'findAll'>) => (await pane.findAll({ type: 'Text', text: /^▎$/u })).filter((t) => t.props.backgroundColor === '#16352d').length
+  expect(await lit(ui)).toBe(0)
+  expect(await $.ui.focus({ requestId: 'ariadne', element: 'drop:browser', origin: { kind: 'person' } } as never)).toEqual({})
+  await clock.settle()
+  expect(await lit(ui)).toBe(1)
+  await ui.unmount()
+  const away = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await lit(away)).toBe(0)
+  await away.unmount()
+})
+
+test('a report without servers and one still being read have the same header', async ($, on) => {
+  engine(on, () => ({ exitCode: 0, stdout: JSON.stringify({ ...model, servers: [], findings: [], removed: [] }) }))
+  const clock = mock.clock(on)
+  await start($)
+  await $.command.run(TOGGLE)
+  const early = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await early.find({ type: 'Text', text: /^ariadne$/ }))?.text).toMatch(/^ariadne$/)
+  await early.unmount()
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /No MCP servers recorded yet/ }))?.text).toMatch(/No MCP servers recorded yet/)
+  expect((await ui.find({ type: 'Text', text: /^ariadne$/ }))?.text).toMatch(/^ariadne$/)
+  await ui.unmount()
 })
