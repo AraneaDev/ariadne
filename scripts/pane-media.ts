@@ -9,27 +9,30 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { model } from '../hooks/fixtures'
-import { detail, overview, type Colour, type Row } from '../hooks/layout'
+import { cells } from '../hooks/kit/cells'
+import { COLOURS } from '../hooks/kit/colours'
+import { paint } from '../hooks/kit/paint'
+import { indent, stand } from '../hooks/kit/parts'
+import { detail, overview, type PaneRow, type PaneScreen } from '../hooks/layout'
 
-const OUT = join(import.meta.dir, '../docs/media')
+/** Where the images go. Name another folder to look at them first. */
+const OUT = process.argv[2] ?? join(import.meta.dir, '../docs/media')
 const COLUMNS = 74
-const LINES = 24
+/** The screenshots are as high as a pane beside a chat in a large window. */
+const LINES = 45
 const CELL = { width: 8.43, height: 19 }
 const PAD = 22
 
-type Theme = Record<Colour | 'text' | 'background' | 'border', string>
+type Theme = 'dark' | 'light'
 
-/** Claude Code's own dark and light values for the theme keys the pane uses. */
-const THEMES: Record<'dark' | 'light', Theme> = {
-  dark: {
-    background: '#1b1b1b', border: '#3a3a3a', text: '#ffffff', claude: '#d77757', inactive: '#999999', subtle: '#505050',
-    suggestion: '#b1b9f9', success: '#4eba65', warning: '#ffc107', error: '#ff6b80',
-  },
-  light: {
-    background: '#ffffff', border: '#d0d0d0', text: '#000000', claude: '#d77757', inactive: '#666666', subtle: '#afafaf',
-    suggestion: '#5769f7', success: '#2c7a39', warning: '#966c1e', error: '#ab2b3f',
-  },
+/** What a terminal in Claude Code's dark and light themes has behind the pane. */
+const GROUND: Record<Theme, { background: string; border: string }> = {
+  dark: { background: '#1b1b1b', border: '#3a3a3a' },
+  light: { background: '#ffffff', border: '#d0d0d0' },
 }
+
+/** The coloured edge of a block, a quarter of a cell wide: drawn as a rectangle, since the font leaves gaps between the rows. */
+const EDGE = '▎'
 
 const escape = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
@@ -37,27 +40,27 @@ const escape = (text: string): string => text.replace(/&/g, '&amp;').replace(/</
  * Draw rows of the pane as an SVG.
  * @param rows The rows.
  * @param theme The colours.
- * @param marked The row under the pointer, if any.
  * @returns The SVG source.
  */
-function svg(rows: Row[], theme: Theme, marked = -1): string {
+function svg(rows: PaneRow[], theme: Theme): string {
   const width = Math.round(COLUMNS * CELL.width + PAD * 2)
   const height = LINES * CELL.height + PAD * 2
   const lines = rows.slice(0, LINES).map((row, y) => {
     let column = 0
-    const base = PAD + y * CELL.height + 14
-    const spans = row.map((s) => {
-      const x = PAD + column * CELL.width
-      column += s.text.length
-      if (s.text.trim() === '') return ''
-      const length = (s.text.length * CELL.width).toFixed(1)
-      return `<text xml:space="preserve" x="${x.toFixed(1)}" y="${base}" textLength="${length}" fill="${theme[s.color ?? 'text']}"${s.bold ? ' font-weight="bold"' : ''}>${escape(s.text)}</text>`
-    })
-    const band = y === marked ? `<rect x="${PAD - 6}" y="${base - 14}" width="${width - PAD * 2 + 12}" height="${CELL.height}" rx="3" fill="${theme.subtle}" opacity="0.45"/>` : ''
-    return band + spans.join('')
+    const top = PAD + y * CELL.height
+    return row.map((s) => {
+      const x = (PAD + column * CELL.width).toFixed(1)
+      const length = (cells(s.text) * CELL.width).toFixed(1)
+      column += cells(s.text)
+      const { color, backgroundColor, bold } = paint(s, theme)
+      const fill = backgroundColor === undefined ? '' : `<rect x="${x}" y="${top}" width="${length}" height="${CELL.height}" fill="${backgroundColor}" shape-rendering="crispEdges"/>`
+      if (s.text.trim() === '') return fill
+      if (s.text === EDGE) return `${fill}<rect x="${x}" y="${top}" width="${(CELL.width / 4).toFixed(1)}" height="${CELL.height}" fill="${color ?? COLOURS[theme].text}"/>`
+      return `${fill}<text xml:space="preserve" x="${x}" y="${top + 14}" textLength="${length}" fill="${color ?? COLOURS[theme].text}"${bold ? ' font-weight="bold"' : ''}>${escape(s.text)}</text>`
+    }).join('')
   })
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="DejaVu Sans Mono" font-size="14">`
-    + `<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="10" fill="${theme.background}" stroke="${theme.border}"/>${lines.join('')}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="DejaVu Sans Mono, Noto Sans CJK JP, sans-serif" font-size="14">`
+    + `<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="10" fill="${GROUND[theme].background}" stroke="${GROUND[theme].border}"/>${lines.join('')}</svg>`
 }
 
 /**
@@ -76,20 +79,24 @@ try {
     writeFileSync(from, source)
     run(['rsvg-convert', '--zoom', '2', '-o', to, from])
   }
-  const all = overview(model, 'all', COLUMNS)
-  for (const theme of ['dark', 'light'] as const) png(theme, svg(all, THEMES[theme]), join(OUT, `pane-${theme}.png`))
+  const seen = (focused: string | null) => ({ width: COLUMNS - 4, roomy: true, focused, isTerminal: true })
+  const drawn = (screen: PaneScreen): PaneRow[] => {
+    const { head, body, foot } = stand(screen, LINES)
+    return indent([...head, ...body, ...foot], 2)
+  }
+  const all = drawn(overview(model, 'all', seen(null)))
+  for (const theme of ['dark', 'light'] as const) png(theme, svg(all, theme), join(OUT, `pane-${theme}.png`))
 
   const target = model.servers.find((s) => s.status === 'unused') ?? model.servers[0]
   if (!target) throw new Error('the made-up report has no servers')
-  const at = all.findIndex((r) => r.some((s) => s.press?.kind === 'open' && s.press.server === target.key))
-  const prompt = (typed: string): Row[] => [[{ text: '> ', color: 'inactive' }, { text: `${typed}█` }]]
-  const one = detail(model, target, COLUMNS)
-  const frames: [Row[], number, number][] = [
-    [prompt(''), 0.6, -1], [prompt('/ari'), 0.2, -1], [prompt('/ariadne'), 0.7, -1],
-    [all, 3, -1], [all, 0.8, at], [one, 3.5, -1], [one, 0.7, 0], [all, 1.5, -1],
+  const prompt = (typed: string): PaneRow[] => [[{ text: '> ', tone: 'quiet' }, { text: `${typed}█` }]]
+  const marked = drawn(overview(model, 'all', seen(`drop:${target.key}`)))
+  const frames: [PaneRow[], number][] = [
+    [prompt(''), 0.6], [prompt('/ari'), 0.2], [prompt('/ariadne'), 0.7],
+    [all, 3], [marked, 0.8], [drawn(detail(model, target, seen(null))), 3.5], [drawn(detail(model, target, seen('back'))), 0.7], [all, 1.5],
   ]
-  const list = frames.map(([rows, seconds, marked], i) => {
-    png(`f${i}`, svg(rows, THEMES.dark, marked), join(work, `f${i}.png`))
+  const list = frames.map(([rows, seconds], i) => {
+    png(`f${i}`, svg(rows, 'dark'), join(work, `f${i}.png`))
     return `file '${join(work, `f${i}.png`)}'\nduration ${seconds}`
   })
   // The concat reader ignores the last duration unless the frame is named again.

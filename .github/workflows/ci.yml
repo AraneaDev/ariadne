@@ -95,6 +95,10 @@ jobs:
         if: needs.docs-scope.outputs.docs_only != 'true' || matrix.os == 'ubuntu-latest'
         run: bun install --frozen-lockfile --ignore-scripts
 
+      - name: Check that the UI kit was not changed here
+        if: needs.docs-scope.outputs.docs_only != 'true'
+        run: bun run check:kit
+
       - name: Lint
         if: needs.docs-scope.outputs.docs_only != 'true'
         run: bun run lint
