@@ -24,7 +24,7 @@ describe('hooks.json', () => {
   const hooks = JSON.parse(read('hooks/hooks.json')).hooks
 
   it('registers Pre and Post for every tool, MCP and built-in', () => {
-    for (const event of ['PreToolUse', 'PostToolUse']) {
+    for (const event of ['PreToolUse', 'PostToolUse', 'PostToolUseFailure']) {
       const entry = hooks[event][0]
       expect(entry.matcher).toBe('.*')
       expect(entry.hooks[0].command).toContain('ariadne-hook')
@@ -36,7 +36,7 @@ describe('hooks.json', () => {
     // The binary is gitignored and built in the background on first install; a
     // command that invoked it directly would fail with exit 127 for the whole
     // first session, twice per tool call.
-    for (const event of ['PreToolUse', 'PostToolUse']) {
+    for (const event of ['PreToolUse', 'PostToolUse', 'PostToolUseFailure']) {
       const command: string = hooks[event][0].hooks[0].command
       expect(command).toContain('ariadne-hook.sh')
       expect(command).not.toContain('bin/ariadne-hook')
@@ -48,7 +48,7 @@ describe('hooks.json', () => {
     // CLAUDE_PLUGIN_ROOT. `sh` on a missing file exits 2, which a PreToolUse
     // hook reports as "block this tool call", so every tool call was refused.
     const elsewhere = mkdtempSync(join(tmpdir(), 'other-plugin-'))
-    for (const event of ['SessionStart', 'PreToolUse', 'PostToolUse']) {
+    for (const event of ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure']) {
       const command: string = hooks[event][0].hooks[0].command
       const proc = Bun.spawn(['sh', '-c', command], {
         env: { ...process.env, CLAUDE_PLUGIN_ROOT: elsewhere },
@@ -84,8 +84,8 @@ describe('hooks.json', () => {
     expect(hooks.SessionStart[0].hooks[0].command).toContain('session-start.sh')
   })
 
-  it('registers no event that could speak to the model', () => {
-    expect(Object.keys(hooks).sort()).toEqual(['PostToolUse', 'PreToolUse', 'SessionStart'])
+  it('registers no events beyond the ones it measures', () => {
+    expect(Object.keys(hooks).sort()).toEqual(['PostToolUse', 'PostToolUseFailure', 'PreToolUse', 'SessionStart'])
   })
 })
 

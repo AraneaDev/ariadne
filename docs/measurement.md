@@ -58,9 +58,10 @@ inside the plugin's own directory instead, so those rows say `unmeasured
 (config-unresolved)`. On the machine this was built on, that was three servers
 out of twelve.
 
-Per-call tool failure rate is not measured. The hooks record only successful tool
-calls, so the ledger captures when a server fails to connect but not when
-individual calls to that server fail.
+Error rates start with the version that began recording failed calls. Calls from
+before that are left out, and a server with only older calls shows `unknown`. A
+call that was denied, interrupted or rejected before it ran is not an error of
+the server, so it is not counted.
 
 Duplicate detection matches on tool names and schema hashes. A near-copy under an
 unrelated name is not caught.

@@ -102,7 +102,7 @@ export function handle(payload: HookPayload): null {
     return null
   }
 
-  if (payload.hook_event_name !== 'PostToolUse') return null
+  if (payload.hook_event_name !== 'PostToolUse' && payload.hook_event_name !== 'PostToolUseFailure') return null
 
   // An interrupt is not a result. Recording one would add a call that never
   // completed to a distribution meant to describe calls that did.

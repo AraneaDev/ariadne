@@ -1,7 +1,7 @@
 #!/bin/sh
-# Shim for the PreToolUse and PostToolUse hooks.
+# Shim for the PreToolUse, PostToolUse and PostToolUseFailure hooks.
 #
-# hooks.json routes both events through this script rather than the compiled
+# hooks.json routes these events through this script rather than the compiled
 # binary directly, because bin/ariadne-hook is gitignored and built in the
 # background by session-start.sh. Until it exists, every tool call in the first
 # session would otherwise fail twice with exit 127. This execs the binary once
