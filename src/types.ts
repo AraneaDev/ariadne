@@ -34,6 +34,8 @@ export interface CallEvent extends BaseEvent {
   /** A short error class, never the error text. */
   err: string | null
   id: string
+  /** Set by versions that also record failed calls. Without it, a missing failure says nothing. */
+  failures_recorded?: true
 }
 
 /**

@@ -10,6 +10,7 @@ Per server, per session or across every project on the machine:
   `unknown` means the transcript did not record it
 - **reach**, tools exposed against tools ever called
 - **calls**, count and per tool
+- **errors**, failed calls and their share, above a minimum sample only
 - **latency**, p50 and p95, above a minimum sample only
 - **result size**, the distribution and the largest single result
 - **share**, cumulative bytes returned as a fraction of MCP bytes returned

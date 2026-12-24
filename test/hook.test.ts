@@ -22,6 +22,7 @@ describe('handle', () => {
   it('never returns anything to the model', () => {
     expect(handle({ ...base, hook_event_name: 'PreToolUse' })).toBeNull()
     expect(handle({ ...base, hook_event_name: 'PostToolUse', tool_response: 'x' })).toBeNull()
+    expect(handle({ ...base, hook_event_name: 'PostToolUseFailure', error: 'x' })).toBeNull()
   })
 
   it('records nothing on PreToolUse alone', () => {
@@ -62,6 +63,30 @@ describe('handle', () => {
     const e = readCalls()[0]
     expect(e?.ok).toBe(false)
     expect(e?.err).toBe('CONNECTION_CLOSED')
+  })
+
+  it('records a failed call, with its timing and none of its text', () => {
+    handle({ ...base, hook_event_name: 'PreToolUse' })
+    handle({ ...base, hook_event_name: 'PostToolUseFailure', error: 'could not read /home/someone/secret' })
+    const e = readCalls()[0]
+    expect(e).toMatchObject({ server: 'knossos', ok: false, err: 'error', out_bytes: 35 })
+    expect(e?.ms).not.toBeNull()
+    expect(JSON.stringify(e)).not.toContain('secret')
+  })
+
+  it('records a failure that came without an error text', () => {
+    handle({ ...base, hook_event_name: 'PostToolUseFailure' })
+    expect(readCalls()[0]?.ok).toBe(false)
+  })
+
+  it('marks every call as coming from a version that records failures', () => {
+    handle({ ...base, hook_event_name: 'PostToolUse', tool_response: 'x' })
+    expect(readCalls()[0]?.failures_recorded).toBe(true)
+  })
+
+  it('ignores an interrupted failure', () => {
+    handle({ ...base, hook_event_name: 'PostToolUseFailure', is_interrupt: true, error: 'aborted' })
+    expect(readCalls()).toEqual([])
   })
 
   it('ignores an interrupted call', () => {

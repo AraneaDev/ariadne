@@ -90,8 +90,8 @@ describe('renderReport', () => {
     expect(out).toContain('of MCP bytes returned')
   })
 
-  it('prints no per-call error rate, which the hook payload cannot support', () => {
-    expect(out).not.toContain('errors')
+  it('prints no error rate for calls recorded before failures were', () => {
+    expect(out).toContain('errors          unknown')
   })
 })
 
@@ -154,5 +154,34 @@ describe('the baseline block', () => {
     // Mean of 1,2,3,4,100 is 22; nearest-rank median is 3.
     expect(out).toContain('3 bytes median')
     expect(out).not.toContain('22 bytes median')
+  })
+})
+
+describe('the errors row', () => {
+  const calls = (ok: number, failed: number, recorded = true): CallEvent[] =>
+    Array.from({ length: ok + failed }, (_, i) => ({
+      v: 1, t: 'call', ts: '2026-12-20T10:00:00.000Z', session: 's1', project: 'p', source: 'hook',
+      server: 'srv', tool: 'a', builtin: false, ms: i < ok ? 10 : 9000, in_bytes: 1, out_bytes: 1,
+      ok: i < ok, err: i < ok ? null : 'error', id: String(i),
+      ...(recorded ? { failures_recorded: true as const } : {}),
+    }))
+  const row = (events: CallEvent[], label = 'errors'): string | undefined =>
+    renderReport({ calls: events, probes: [], conns: [], loads: [] }).split('\n').find((l) => l.trim().startsWith(label))?.trim()
+
+  it('gives a rate once there are enough calls', () => {
+    expect(row(calls(18, 2))).toBe('errors          2 of 20 calls (10.0%)')
+  })
+
+  it('gives counts and no rate below the sample floor', () => {
+    expect(row(calls(3, 1))).toBe('errors          1 of 4 calls')
+  })
+
+  it('leaves out calls from before failures were recorded', () => {
+    expect(row([...calls(100, 0, false), ...calls(8, 2)])).toBe('errors          2 of 10 calls (20.0%)')
+    expect(row(calls(100, 0, false))).toBe('errors          unknown')
+  })
+
+  it('keeps failed calls out of the latency figures', () => {
+    expect(row(calls(6, 4), 'latency p95')).toBe('latency p95     10ms')
   })
 })

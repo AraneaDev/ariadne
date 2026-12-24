@@ -10,12 +10,9 @@ import type { CallEvent, HookPayload } from './types'
  * become byte counts, error text becomes a class. The returned object is composed
  * of primitives only, so no later stage can write content it was never given.
  *
- * `payload.error` is read here for whatever calls this with one, but Claude
- * Code's own `PostToolUse` payload never carries it: a failed tool call fires
- * the separate `PostToolUseFailure` event instead, which Ariadne does not
- * subscribe to. So `ok` and `err` are structurally always `true` and `null` for
- * every event this hook actually records today; nothing downstream presents
- * them as a measured failure rate.
+ * A failed call arrives as `PostToolUseFailure`, with an error text in place of a
+ * result. The event name alone makes it a failure, because the text is optional.
+ * Its size is recorded, since Claude receives that text too.
  * @param payload The hook payload.
  * @param ms Wall time from PreToolUse, or null when the pair was not matched.
  * @returns A recordable event, or null when the payload is not a tool call.
@@ -24,7 +21,8 @@ export function callEventFrom(payload: HookPayload, ms: number | null): CallEven
   const name = payload.tool_name
   if (typeof name !== 'string' || name === '') return null
   const { server, tool, builtin } = splitToolName(name)
-  const err = errorClass(payload.error)
+  const failed = payload.hook_event_name === 'PostToolUseFailure'
+  const err = errorClass(payload.error) ?? (failed ? 'error' : null)
   return {
     v: 1,
     t: 'call',
@@ -37,9 +35,10 @@ export function callEventFrom(payload: HookPayload, ms: number | null): CallEven
     builtin,
     ms,
     in_bytes: byteLength(payload.tool_input),
-    out_bytes: byteLength(payload.tool_response),
+    out_bytes: byteLength(failed ? payload.error : payload.tool_response),
     ok: err === null,
     err,
     id: typeof payload.tool_use_id === 'string' ? payload.tool_use_id : '',
+    failures_recorded: true,
   }
 }

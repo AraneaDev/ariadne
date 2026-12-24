@@ -45,6 +45,25 @@ function loadedText(load: LoadEvent | undefined): string {
   return parts.join(', ')
 }
 
+/** Minimum calls before a percentile or a rate says anything. */
+const MIN_SAMPLE = 5
+
+/**
+ * How often a server's calls failed.
+ *
+ * Only calls from a version that records failures count. Earlier ones are all
+ * successes, because failures were dropped, and would flatter every server.
+ * @param calls Every call to that server.
+ * @returns The rendered value.
+ */
+function errorsText(calls: CallEvent[]): string {
+  const counted = calls.filter((c) => c.failures_recorded)
+  if (counted.length === 0) return calls.length === 0 ? '-' : 'unknown'
+  const failed = counted.filter((c) => !c.ok).length
+  const rate = counted.length >= MIN_SAMPLE ? ` (${((failed / counted.length) * 100).toFixed(1)}%)` : ''
+  return `${n(failed)} of ${n(counted.length)} calls${rate}`
+}
+
 /**
  * One row of the per-server table.
  * @param probe The latest probe for the server, if any.
@@ -58,9 +77,9 @@ function loadedText(load: LoadEvent | undefined): string {
 function serverRow(probe: ProbeEvent | undefined, load: LoadEvent | undefined, seen: string[], server: string, calls: CallEvent[], totalOut: number): string {
   const reached = new Set([...calls.map((c) => c.tool), ...seen]).size
   const out = calls.reduce((sum, c) => sum + c.out_bytes, 0)
-  const latencies = calls.map((c) => c.ms).filter((m): m is number => m !== null).sort((a, b) => a - b)
-  const p50 = latencies.length >= 5 ? `${percentile(latencies, 0.5)}ms` : '-'
-  const p95 = latencies.length >= 5 ? `${percentile(latencies, 0.95)}ms` : '-'
+  const latencies = calls.filter((c) => c.ok).map((c) => c.ms).filter((m): m is number => m !== null).sort((a, b) => a - b)
+  const p50 = latencies.length >= MIN_SAMPLE ? `${percentile(latencies, 0.5)}ms` : '-'
+  const p95 = latencies.length >= MIN_SAMPLE ? `${percentile(latencies, 0.95)}ms` : '-'
 
   const defined = probe === undefined
     ? 'not probed'
@@ -81,6 +100,7 @@ function serverRow(probe: ProbeEvent | undefined, load: LoadEvent | undefined, s
     `    loaded          ${loadedText(load)}`,
     `    reach           ${reach} tools`,
     `    calls           ${n(calls.length)}`,
+    `    errors          ${errorsText(calls)}`,
     `    returned        ${n(out)} bytes (~${n(estimateTokens(out))} estimated tokens)`,
     `    largest         ${largest}`,
     `    share           ${share}`,
