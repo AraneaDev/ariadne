@@ -3,9 +3,10 @@ import type { EngineInterface, On } from 'claude-code'
 
 import type { AriadneLook, AriadneReport, AriadneScope, ReportModel } from '../types'
 import { ariadne } from './ariadne'
-import { chooseForPane, colorDepth } from './kit/colours'
+import { chooseForPane } from './kit/colours'
+import { NO_LOOK, frameOf, readLook } from './kit/look'
 import { paint } from './kit/paint'
-import { groups, indent, isRoomy, stand } from './kit/parts'
+import { groups, indent, stand } from './kit/parts'
 import { detail, notice, overview } from './layout'
 import type { PaneRow, PaneScreen, Press, View } from './layout'
 
@@ -22,7 +23,7 @@ const scope = atom({ plugin: 'ariadne', key: 'scope' } as const, 'all' as Ariadn
 const server = atom({ plugin: 'ariadne', key: 'server' } as const, null as string | null, { shape: 'server-1' })
 /** The button the open server was reached by, to go back to. */
 const openedFrom = atom({ plugin: 'ariadne', key: 'openedFrom' } as const, null as string | null, { shape: 'opened-from-1' })
-const look = atom({ plugin: 'ariadne', key: 'look' } as const, { theme: null, depth: 'basic', canScroll: false } as AriadneLook, { shape: 'look-2' })
+const look = atom({ plugin: 'ariadne', key: 'look' } as const, NO_LOOK as AriadneLook, { shape: 'look-2' })
 const focused = atom({ plugin: 'ariadne', key: 'focused' } as const, null as string | null, { shape: 'focused-1' })
 
 // One read at a time. A request while one runs asks for exactly one more after it.
@@ -60,37 +61,6 @@ async function refresh($: EngineInterface): Promise<void> {
   if (again) {
     again = false
     await refresh($)
-  }
-}
-
-/** Whether a Box can scroll inside a pane, which came with 2.1.337. An older version refuses the whole drawing over it. */
-async function scrollsInside($: EngineInterface): Promise<boolean> {
-  try {
-    const { version } = await $.session.version()
-    const [major = 0, minor = 0, patch = 0] = version.split('.').map((n) => Number.parseInt(n, 10))
-    return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 337)))
-  } catch {
-    return false
-  }
-}
-
-/**
- * What decides the colours. A Claude Code that cannot say leaves the pane in
- * its own colours: an older one may not have `config` or `env` at all, and the
- * pane has to open there too. Never throws.
- */
-export async function lookOf($: EngineInterface): Promise<AriadneLook> {
-  const canScroll = await scrollsInside($)
-  try {
-    const [rows, COLORTERM, TERM, WT_SESSION, TMUX, allowed] = await Promise.all([
-      $.config.list(), $.env.get('COLORTERM'), $.env.get('TERM'), $.env.get('WT_SESSION'), $.env.get('TMUX'), $.env.get('CLAUDE_CODE_TMUX_TRUECOLOR'),
-    ])
-    // Claude Code draws in 256 colours inside tmux unless told otherwise, and those turn a dark panel teal.
-    const depth = TMUX && !allowed ? '256' : colorDepth({ COLORTERM, TERM, WT_SESSION })
-    const theme = rows.find((row) => row.key === 'theme')?.value
-    return { theme: typeof theme === 'string' ? theme : null, depth, canScroll }
-  } catch {
-    return { theme: null, depth: 'basic', canScroll }
   }
 }
 
@@ -139,7 +109,7 @@ export function costPane(on: On): void {
     await update($, isOpen, () => true)
     await update($, server, () => null)
     await update($, focused, () => null)
-    const seen = await lookOf($)
+    const seen = await readLook($)
     await update($, look, () => seen)
     // An older Claude Code refuses `backgroundColor`, and gets the pane on its own fill.
     await $.ui.open({ id: PANE, title: 'Ariadne', backgroundColor: 'transparent' }).catch(() => $.ui.open({ id: PANE, title: 'Ariadne' }))
@@ -178,12 +148,7 @@ export function costPane(on: On): void {
     const { Box, Button, Text } = $.ui.resolve(e)
     const [seen, ring] = await Promise.all([read($, look), read($, focused)])
     const isTerminal = e.surface === 'terminal'
-    // Inline and outside the terminal a pane is as high as what it holds, so there is no last row to stand on.
-    const isDocked = isTerminal && (e.props.placement === 'dock' || e.props.placement === 'full')
-    const height = isDocked && e.props.scroll.bodyRows > 0 ? e.props.scroll.bodyRows : null
-    const roomy = isRoomy(e.props.bodyColumns, height ?? (isTerminal ? 0 : Infinity))
-    const margin = roomy ? 2 : 1
-    const width = Math.max(30, e.props.bodyColumns - 2 * margin)
+    const { height, roomy, margin, width } = frameOf(e.surface, e.props, 30)
     const set = chooseForPane({ theme: seen.theme, surface: e.surface, depth: seen.depth })
     const screen = await screenOf($, { width, roomy, focused: e.props.isFocused ? ring : null, isTerminal })
     const { head, body, foot, isTall } = stand(screen, height)

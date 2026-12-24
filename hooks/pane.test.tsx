@@ -3,7 +3,6 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
 import { model } from './fixtures'
-import { lookOf } from './pane'
 
 const PANE = {
   plugin: 'ariadne', component: 'Pane', requestId: 'ariadne',
@@ -202,10 +201,6 @@ test('a report without servers and one still being read have the same header', a
   expect((await ui.find({ type: 'Text', text: /No MCP servers recorded yet/ }))?.text).toMatch(/No MCP servers recorded yet/)
   expect((await ui.find({ type: 'Text', text: /^ariadne$/ }))?.text).toMatch(/^ariadne$/)
   await ui.unmount()
-})
-
-test('a Claude Code without config or environment to read still gets a pane', async () => {
-  expect(await lookOf({} as never)).toEqual({ theme: null, depth: 'basic', canScroll: false })
 })
 
 test('outside the terminal the text asks for a fixed width, the way every version knows it', async ($, on) => {

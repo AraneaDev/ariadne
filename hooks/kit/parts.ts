@@ -299,20 +299,42 @@ export function footer<P = never>(keys: readonly { key: string; does: string; pr
   return row
 }
 
+/** Columns at the right of a table. */
+export interface Columns {
+  heads: Row
+  /** The cells they take together. */
+  width: number
+  /** One row's values, in the order of the columns. Quiet unless told otherwise. */
+  cells: (values: readonly { text: string; tone?: Tone; bold?: boolean }[]) => Row
+}
+
+/** Lines columns up at the right of a table, each as wide as told. The last ones go first when `room` is short. */
+export function columns(defs: readonly { name: string; width: number }[], room: number): Columns {
+  const shown = defs.filter((_, i) => defs.slice(0, i + 1).reduce((sum, d) => sum + d.width, 0) <= room)
+  const right = (text: string, width: number): string => ' '.repeat(Math.max(0, width - cells(text))) + (cells(text) > width ? fit(text, width) : text)
+  return {
+    heads: shown.map((d) => ({ text: right(d.name.toUpperCase(), d.width) })),
+    width: shown.reduce((sum, d) => sum + d.width, 0),
+    cells: (values) => shown.map((d, i) => ({ tone: 'quiet', ...values[i], text: right(values[i]?.text ?? '', d.width) })),
+  }
+}
+
 /** A pane in three parts. The head and the foot stay in view, the body scrolls when it has to. */
-export interface Screen<P = never> {
+export interface Screen<P = never, Line = Row<P>> {
   head: Row<P>[]
-  body: Row<P>[]
+  body: Line[]
   foot: Row<P>[]
 }
 
 /**
  * A screen set to a height, its foot on the last row. `isTall` says that the
  * body does not fit and has to scroll. A height of null is a pane that is as
- * high as what it holds.
+ * high as what it holds. `rowsOf` counts a line of the body that is higher
+ * than one row, such as a diff Claude Code draws.
  */
-export function stand<P>(screen: Screen<P>, height: number | null): Screen<P> & { isTall: boolean } {
-  const spare = height === null ? 0 : height - screen.head.length - screen.body.length - screen.foot.length
+export function stand<P, Line = Row<P>>(screen: Screen<P, Line>, height: number | null, rowsOf: (line: Line) => number = () => 1): Screen<P, Line | Row<P>> & { isTall: boolean } {
+  const used = screen.head.length + screen.body.reduce((sum, line) => sum + rowsOf(line), 0) + screen.foot.length
+  const spare = height === null ? 0 : height - used
   const air = Array.from({ length: Math.max(0, spare) }, () => BLANK as Row<P>)
   return { ...screen, body: air.length > 0 ? [...screen.body, ...air] : screen.body, isTall: spare < 0 }
 }

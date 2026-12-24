@@ -8,7 +8,8 @@
     "tokens.ts": "8f6d85dd4733de2f5a5fb50b5ec0de9fa388fd2520148ac9c593cbb513256ca1",
     "colours.ts": "41907fc413821d8066142a38cd50f16c9c7087c00cdf5d17626640eb0ea326f7",
     "cells.ts": "1cb667817a5d5f8aafa92f75ed3d267bf0733efc8e9e61c990d8101e520d4e44",
-    "parts.ts": "191035c121d7b94b283fd885ee47c0bc7dc0ff3575ded577b7bdcf51b65ef969",
-    "paint.ts": "0e36c45f2ff3f41e2f2ae7737ebf0093bb2f0d8eeb8108ce750fb38316d23ec6"
+    "parts.ts": "75215a4aa83c6eb8947096aca9b9f13f426c77efbd9d5d966977df10795abb16",
+    "paint.ts": "0e36c45f2ff3f41e2f2ae7737ebf0093bb2f0d8eeb8108ce750fb38316d23ec6",
+    "look.ts": "994a99015a1c142c35250cbac1f4e973f1a220b27dcb0091efe98d3852f8bf3c"
   }
 }
