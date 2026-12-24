@@ -31,6 +31,9 @@ const GROUND: Record<Theme, { background: string; border: string }> = {
   light: { background: '#ffffff', border: '#d0d0d0' },
 }
 
+/** The coloured edge of a block, a quarter of a cell wide: drawn as a rectangle, since the font leaves gaps between the rows. */
+const EDGE = '▎'
+
 const escape = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
 /**
@@ -52,6 +55,7 @@ function svg(rows: PaneRow[], theme: Theme): string {
       const { color, backgroundColor, bold } = paint(s, theme)
       const fill = backgroundColor === undefined ? '' : `<rect x="${x}" y="${top}" width="${length}" height="${CELL.height}" fill="${backgroundColor}" shape-rendering="crispEdges"/>`
       if (s.text.trim() === '') return fill
+      if (s.text === EDGE) return `${fill}<rect x="${x}" y="${top}" width="${(CELL.width / 4).toFixed(1)}" height="${CELL.height}" fill="${color ?? COLOURS[theme].text}"/>`
       return `${fill}<text xml:space="preserve" x="${x}" y="${top + 14}" textLength="${length}" fill="${color ?? COLOURS[theme].text}"${bold ? ' font-weight="bold"' : ''}>${escape(s.text)}</text>`
     }).join('')
   })
