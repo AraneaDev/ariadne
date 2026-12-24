@@ -88,7 +88,10 @@ export interface Group<P = never> {
   hotkey?: string
 }
 
-/** A row as the elements to draw. The pieces of one button come together, so a press lands anywhere on it. */
+/**
+ * A row as the elements to draw. The pieces of one button come together, so a press lands anywhere on it.
+ * The key of a shortcut is left out: Claude Code writes `b: ` before such a button itself.
+ */
 export function groups<P>(row: Row<P>): Group<P>[] {
   const out: Group<P>[] = []
   for (const s of row) {
@@ -104,7 +107,7 @@ export function groups<P>(row: Row<P>): Group<P>[] {
       ...(s.hotkey === undefined ? {} : { hotkey: s.hotkey }),
     })
   }
-  return out
+  return out.map((g) => (g.hotkey !== undefined && g.segments.length > 1 && g.segments[0]!.text === `${g.hotkey}: ` ? { ...g, segments: g.segments.slice(1) } : g))
 }
 
 /** Two rows as one, the second against the right edge. The first gives way. */
@@ -283,15 +286,18 @@ export function bar(part: number, whole: number, width: number, state?: State): 
  *
  * With `press` the item is a button and its key a hotkey, which works only
  * while the button is drawn. Leave `press` out for a key Claude Code handles itself.
+ * A row with such a button writes all its keys as Claude Code writes them, `b: back`.
+ * `lit` is the address of the button that has the keyboard, `key:b`.
  */
-export function footer<P = never>(keys: readonly { key: string; does: string; press?: P }[], width: number): Row<P> {
+export function footer<P = never>(keys: readonly { key: string; does: string; press?: P }[], width: number, lit: string | null = null): Row<P> {
   const row: Row<P> = []
+  const after = keys.some((k) => k.press !== undefined) ? ': ' : ' '
   for (const { key, does, press } of keys) {
     const button = press === undefined ? {} : { press, key: `key:${key}`, hotkey: key }
     const next: Row<P> = [
       ...(row.length > 0 ? [{ text: '   ' }] : []),
-      { text: key, tone: 'accent', ...button },
-      { text: ` ${clean(does)}`, tone: 'quiet', ...button },
+      { text: key + after, tone: 'accent', ...button },
+      { text: clean(does), tone: lit === `key:${key}` ? 'accent' : 'quiet', ...button },
     ]
     if (sizeOf(row) + sizeOf(next) > width) break
     row.push(...next)
