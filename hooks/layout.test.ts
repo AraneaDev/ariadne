@@ -36,7 +36,7 @@ test('it says whose pane this is and what needs a look', () => {
 test('the tiles count what costs, and colour only what is above zero', () => {
   const edges = (servers: typeof model.servers) =>
     overview({ ...model, servers }, 'all', at())[4]!.filter((s) => s.text === '▎').map((s) => s.tone)
-  expect(text(overview(model, 'all', at()).slice(4, 6))).toContain('EVERY REQUEST')
+  expect(text(overview(model, 'all', at()).slice(4, 6))).toContain('PER REQUEST')
   expect(text(overview(model, 'all', at()).slice(4, 6))).toContain('~23.1k')
   expect(edges(model.servers)).toEqual(['second', 'second', 'look', 'wrong'])
   expect(edges([server('a')])).toEqual(['second', 'second', 'good', 'good'])
@@ -45,7 +45,7 @@ test('the tiles count what costs, and colour only what is above zero', () => {
 test('the pane leads with what can be dropped', () => {
   const out = text(overview(model, 'all', at()))
   expect(out.indexOf('WHAT CAN I DROP?') < out.indexOf('SENT WITH EVERY REQUEST')).toBe(true)
-  expect(out).toContain('▲ browser  ~6.9k a request, unused')
+  expect(out).toContain('▲ browser   ~6.9k a request, unused')
   expect(out).toContain('✕ payments  keeps failing to connect')
   expect(out).toContain('No longer configured: old-crm')
 })
@@ -137,4 +137,23 @@ test('bars are as long in every list, and no remark in a tile is cut', () => {
   const bars = rows.map((r) => (text([r]).match(/[━─]+/)?.[0] ?? '').length).filter((n) => n > 0)
   expect(new Set(bars).size).toBe(1)
   expect(text(rows.slice(4, 10))).not.toContain('…')
+})
+
+test('no text in a tile touches the edge of its tile', () => {
+  const { body } = layout.overview(model, 'all', at({ width: 70, roomy: true }))
+  const inside = body.slice(0, 6).flat().filter((s) => s.fill === 'panel' && s.text.trim() !== '' && s.text !== '▎')
+  expect(inside.length).toBeGreaterThan(8)
+  expect(inside.map((s) => s.text).filter((t) => !t.endsWith(' '))).toEqual([])
+})
+
+test('the reasons to drop a server stand in one column, also with a long name', () => {
+  const long = { ...model, servers: [...model.servers, server('a-server-with-a-really-long-name-that-goes-on-and-on', { status: 'unused' })] }
+  for (const report of [model, long]) {
+    for (const width of [40, 70, 110]) {
+      const rows = text(overview(report, 'all', at({ width, roomy: width >= 60 }))).split('\n').filter((l) => /a request, unused|keeps failing/.test(l))
+      const starts = rows.map((l) => l.search(/~\d|keeps/))
+      expect(rows.length).toBeGreaterThan(1)
+      expect(new Set(starts).size).toBe(1)
+    }
+  }
 })

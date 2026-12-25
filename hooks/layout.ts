@@ -81,17 +81,20 @@ function verdict(model: ReportModel): [State, string] {
  */
 function dropPanel(model: ReportModel, view: View): PaneRow[] {
   const found = [...model.servers.filter((s) => s.status === 'unused'), ...model.servers.filter((s) => s.status === 'failing')]
+  const reason = (s: ServerSummary): string => s.status === 'unused' ? `${tokens(s.loaded?.upfront_bytes ?? 0)} a request, unused` : 'keeps failing to connect'
+  // As wide in every row, so that the reasons stand in one column.
+  const left = roomIn(view.width, view) - Math.max(0, ...found.map((s) => reason(s).length)) - 4
+  const nameWidth = Math.min(Math.max(8, left), Math.max(0, ...found.map((s) => cells(clean(s.name)))))
   const rows = found.map((s): PanelRow<Press> => {
     const state: State = s.status === 'unused' ? 'look' : 'wrong'
-    const note = s.status === 'unused' ? `${tokens(s.loaded?.upfront_bytes ?? 0)} a request, unused` : 'keeps failing to connect'
-    const name = clean(s.name)
+    const name = fit(clean(s.name), nameWidth).trimEnd()
     const key = `drop:${s.key}`
     return {
       selected: view.focused === key,
       cells: [
         { text: `${SIGNS[state]} `, tone: state },
-        { text: fit(name, Math.min(cells(name), Math.max(8, roomIn(view.width, view) - note.length - 4))), press: { kind: 'open', server: s.key }, key },
-        { text: `  ${note}`, tone: 'quiet' },
+        { text: name, press: { kind: 'open', server: s.key }, key },
+        { text: `${' '.repeat(nameWidth - cells(name) + 2)}${reason(s)}`, tone: 'quiet' },
       ],
     }
   })
@@ -198,8 +201,8 @@ export function overview(model: ReportModel, scope: AriadneScope, view: View): P
   const body: PaneRow[] = [
     ...tiles([
       sent.length + quiet.length > 0
-        ? { label: 'Every request', figure: total, remark: 'tokens', state: 'neutral' }
-        : { label: 'Every request', figure: '-', remark: 'not recorded', state: 'neutral' },
+        ? { label: 'Per request', figure: total, remark: 'tokens', state: 'neutral' }
+        : { label: 'Per request', figure: '-', remark: 'not recorded', state: 'neutral' },
       { label: 'Servers', figure: String(model.servers.length), remark: `${of('used')} used`, state: 'neutral' },
       { label: 'Unused', figure: String(of('unused')), remark: unclear > 0 ? `${unclear} unclear` : 'never called', state: of('unused') > 0 ? 'look' : unclear > 0 ? 'neutral' : 'fine' },
       { label: 'Failing', figure: String(of('failing')), remark: 'unreachable', state: of('failing') > 0 ? 'wrong' : 'fine' },
