@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Ariadne · 測</title>
+  <rect width="64" height="64" rx="8" fill="#08090b"/>
+  <path d="M6 9L14 15M4 24L12 30M7 56L15 39M20 8H36V43H20ZM20 19H36M20 31H36M25 47L16 58M31 47L39 57M45 14V45M56 14V57H47" fill="none" stroke="#3bff9e" stroke-width="4" stroke-linejoin="miter"/>
+  <circle cx="56" cy="8" r="3" fill="#957aff"/>
+</svg>
