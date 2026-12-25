@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/AraneaDev/ariadne/compare/v1.2.0...v1.2.1) (2026-12-25)
+
+
+### Fixes
+
+* line up the reasons in the pane and give the first tile room ([#46](https://github.com/AraneaDev/ariadne/issues/46)) ([23af453](https://github.com/AraneaDev/ariadne/commit/23af45310f4757e3ca26e635741b0fc27d8b6af6))
+
 ## [1.2.0](https://github.com/AraneaDev/ariadne/compare/v1.1.0...v1.2.0) (2026-12-24)
 
 
