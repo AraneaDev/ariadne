@@ -1,7 +1,7 @@
 {
   "name": "ariadne",
   "displayName": "Ariadne",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Compare the size of MCP tool definitions with the calls Claude Code actually made in your sessions.",
   "author": {
     "name": "AraneaDev",
