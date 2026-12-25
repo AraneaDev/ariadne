@@ -25,14 +25,22 @@ const PAD = 22
 
 type Theme = 'dark' | 'light'
 
-/** What a terminal in Claude Code's dark and light themes has behind the pane. */
+/** The ground every AraneaDev image has behind a terminal, and the line around it. */
 const GROUND: Record<Theme, { background: string; border: string }> = {
-  dark: { background: '#1b1b1b', border: '#3a3a3a' },
-  light: { background: '#ffffff', border: '#d0d0d0' },
+  dark: { background: '#08090b', border: '#2a323b' },
+  light: { background: '#fbfcfd', border: '#c5cfd5' },
 }
 
 /** The coloured edge of a block, a quarter of a cell wide: drawn as a rectangle, since the font leaves gaps between the rows. */
 const EDGE = '▎'
+
+/**
+ * Round to half pixels, which are whole ones in the image at twice the size, so
+ * that neighbouring fills meet without a seam.
+ * @param x The coordinate.
+ * @returns The nearest half pixel.
+ */
+const snap = (x: number): number => Math.round(x * 2) / 2
 
 const escape = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
@@ -50,10 +58,12 @@ function svg(rows: PaneRow[], theme: Theme): string {
     const top = PAD + y * CELL.height
     return row.map((s) => {
       const x = (PAD + column * CELL.width).toFixed(1)
+      const from = snap(PAD + column * CELL.width)
       const length = (cells(s.text) * CELL.width).toFixed(1)
       column += cells(s.text)
+      const to = snap(PAD + column * CELL.width)
       const { color, backgroundColor, bold } = paint(s, theme)
-      const fill = backgroundColor === undefined ? '' : `<rect x="${x}" y="${top}" width="${length}" height="${CELL.height}" fill="${backgroundColor}" shape-rendering="crispEdges"/>`
+      const fill = backgroundColor === undefined ? '' : `<rect x="${from}" y="${top}" width="${to - from}" height="${CELL.height}" fill="${backgroundColor}" shape-rendering="crispEdges"/>`
       if (s.text.trim() === '') return fill
       if (s.text === EDGE) return `${fill}<rect x="${x}" y="${top}" width="${(CELL.width / 4).toFixed(1)}" height="${CELL.height}" fill="${color ?? COLOURS[theme].text}"/>`
       return `${fill}<text xml:space="preserve" x="${x}" y="${top + 14}" textLength="${length}" fill="${color ?? COLOURS[theme].text}"${bold ? ' font-weight="bold"' : ''}>${escape(s.text)}</text>`
